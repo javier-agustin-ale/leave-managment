@@ -1,0 +1,39 @@
+# Leave Management Backend
+
+NestJS API using strict TypeScript, Prisma, and PostgreSQL.
+
+## Local setup
+
+Requirements: Node.js 22.18 or newer, npm, and Docker Compose.
+
+From the repository root, start PostgreSQL:
+
+```bash
+docker compose up -d
+```
+
+Then from `/backend`:
+
+```bash
+npm install
+npx prisma migrate dev --name init
+npm run db:seed
+npm run start:dev
+```
+
+The API listens on port `3000`; OpenAPI documentation is available at
+[`http://localhost:3000/api/docs`](http://localhost:3000/api/docs).
+
+## Seed accounts
+
+The seed is safe to rerun and creates:
+
+| Role          | Email                   | Password       |
+| ------------- | ----------------------- | -------------- |
+| Administrator | `admin@company.com`     | `Admin123!`    |
+| Team Leader   | `leader@company.com`    | `Leader123!`   |
+| Employee      | `employee1@company.com` | `Employee123!` |
+| Employee      | `employee2@company.com` | `Employee123!` |
+
+These are development credentials; replace them before using a non-local
+environment.
