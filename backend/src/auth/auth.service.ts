@@ -3,12 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { compare } from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginDto } from './dto/login.dto.js';
-import { AuthenticatedUser } from './interfaces/authenticated-user.interface.js';
-
-interface LoginUser extends AuthenticatedUser {
-  fullName: string;
-  annualVacationAllowance: number;
-}
+import { AuthenticatedUserProfile } from './interfaces/authenticated-user.interface.js';
 
 @Injectable()
 export class AuthService {
@@ -19,7 +14,7 @@ export class AuthService {
 
   async login(loginDto: LoginDto): Promise<{
     accessToken: string;
-    user: LoginUser;
+    user: AuthenticatedUserProfile;
   }> {
     const user = await this.prisma.user.findUnique({
       where: { email: loginDto.email },
@@ -33,7 +28,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const authenticatedUser: LoginUser = {
+    const authenticatedUser: AuthenticatedUserProfile = {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
@@ -49,5 +44,33 @@ export class AuthService {
     });
 
     return { accessToken, user: authenticatedUser };
+  }
+
+  async getCurrentUser(userId: string): Promise<AuthenticatedUserProfile> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        teamLeaderId: true,
+        annualVacationAllowance: true,
+        isActive: true,
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException();
+    }
+
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      teamLeaderId: user.teamLeaderId,
+      annualVacationAllowance: user.annualVacationAllowance,
+    };
   }
 }

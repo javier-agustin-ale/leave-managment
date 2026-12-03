@@ -96,4 +96,41 @@ describe('AuthService', () => {
       } as LoginDto),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
+
+  it('returns a fresh profile without password or active-status fields', async () => {
+    findUnique.mockResolvedValue(user);
+
+    await expect(authService.getCurrentUser(user.id)).resolves.toEqual({
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      teamLeaderId: user.teamLeaderId,
+      annualVacationAllowance: user.annualVacationAllowance,
+    });
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: user.id },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        teamLeaderId: true,
+        annualVacationAllowance: true,
+        isActive: true,
+      },
+    });
+  });
+
+  it('rejects a missing or inactive user when loading the current profile', async () => {
+    findUnique.mockResolvedValue(null);
+    await expect(authService.getCurrentUser(user.id)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+
+    findUnique.mockResolvedValue({ ...user, isActive: false });
+    await expect(authService.getCurrentUser(user.id)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
 });

@@ -6,3 +6,8 @@ export interface AuthenticatedUser {
   role: Role;
   teamLeaderId: string | null;
 }
+
+export interface AuthenticatedUserProfile extends AuthenticatedUser {
+  fullName: string;
+  annualVacationAllowance: number;
+}
