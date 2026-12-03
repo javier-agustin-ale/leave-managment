@@ -1,0 +1,187 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { hash } from 'bcrypt';
+import {
+  AvailabilityQueryDto,
+  AvailabilityStatus,
+} from './dto/availability-query.dto.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+const userSelect = {
+  id: true,
+  email: true,
+  fullName: true,
+  role: true,
+  annualVacationAllowance: true,
+  isActive: true,
+  teamLeaderId: true,
+  teamLeader: {
+    select: {
+      id: true,
+      fullName: true,
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+const availabilityUserSelect = {
+  ...userSelect,
+  leaveRequests: {
+    where: { status: 'APPROVED' as const },
+    select: {
+      id: true,
+      type: true,
+      startDate: true,
+      endDate: true,
+      workingDays: true,
+      reason: true,
+      status: true,
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+type UserRecord = Prisma.UserGetPayload<{ select: typeof userSelect }>;
+type AvailabilityRecord = Prisma.UserGetPayload<{
+  select: typeof availabilityUserSelect;
+}>;
+
+export type UserAvailability = Omit<AvailabilityRecord, 'leaveRequests'> & {
+  leaveRequests: AvailabilityRecord['leaveRequests'];
+  presenceStatus: AvailabilityStatus;
+};
+
+@Injectable()
+export class UsersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(dto: CreateUserDto): Promise<UserRecord> {
+    if (dto.teamLeaderId) {
+      await this.validateActiveTeamLeader(dto.teamLeaderId);
+    }
+
+    return this.prisma.user.create({
+      data: {
+        email: dto.email,
+        password: await hash(dto.password, 10),
+        fullName: dto.fullName,
+        role: dto.role,
+        annualVacationAllowance: dto.annualVacationAllowance ?? 20,
+        teamLeaderId: dto.teamLeaderId,
+      },
+      select: userSelect,
+    });
+  }
+
+  list(): Promise<UserRecord[]> {
+    return this.prisma.user.findMany({
+      select: userSelect,
+      orderBy: { fullName: 'asc' },
+    });
+  }
+
+  async update(id: string, dto: UpdateUserDto): Promise<UserRecord> {
+    if (dto.teamLeaderId) {
+      await this.validateActiveTeamLeader(dto.teamLeaderId);
+    }
+
+    await this.ensureUserExists(id);
+
+    return this.prisma.user.update({
+      where: { id },
+      data: {
+        fullName: dto.fullName,
+        role: dto.role,
+        annualVacationAllowance: dto.annualVacationAllowance,
+        teamLeaderId: dto.teamLeaderId,
+        isActive: dto.isActive,
+      },
+      select: userSelect,
+    });
+  }
+
+  async deactivate(id: string): Promise<UserRecord> {
+    await this.ensureUserExists(id);
+
+    return this.prisma.user.update({
+      where: { id },
+      data: { isActive: false },
+      select: userSelect,
+    });
+  }
+
+  async getAvailability(
+    query: AvailabilityQueryDto,
+  ): Promise<UserAvailability[]> {
+    const today = new Date().toISOString().slice(0, 10);
+    const rawStartDate = query.startDate ?? today;
+    const rawEndDate = query.endDate ?? today;
+    const startDate = new Date(rawStartDate);
+    const endDate = new Date(
+      /^\d{4}-\d{2}-\d{2}$/.test(rawEndDate)
+        ? `${rawEndDate}T23:59:59.999Z`
+        : rawEndDate,
+    );
+
+    if (startDate > endDate) {
+      throw new BadRequestException('startDate must be on or before endDate');
+    }
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        ...(query.teamLeaderId ? { teamLeaderId: query.teamLeaderId } : {}),
+      },
+      select: {
+        ...availabilityUserSelect,
+        leaveRequests: {
+          ...availabilityUserSelect.leaveRequests,
+          where: {
+            status: 'APPROVED',
+            startDate: { lte: endDate },
+            endDate: { gte: startDate },
+          },
+        },
+      },
+      orderBy: { fullName: 'asc' },
+    });
+
+    return users
+      .map((user) => ({
+        ...user,
+        presenceStatus:
+          user.leaveRequests.length > 0
+            ? AvailabilityStatus.ABSENT
+            : AvailabilityStatus.PRESENT,
+      }))
+      .filter(
+        (user) => !query.status || user.presenceStatus === query.status,
+      );
+  }
+
+  private async validateActiveTeamLeader(id: string): Promise<void> {
+    const teamLeader = await this.prisma.user.findFirst({
+      where: { id, isActive: true },
+      select: { id: true },
+    });
+
+    if (!teamLeader) {
+      throw new NotFoundException('Active team leader not found');
+    }
+  }
+
+  private async ensureUserExists(id: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User ${id} not found`);
+    }
+  }
+}
