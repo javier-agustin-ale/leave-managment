@@ -7,7 +7,7 @@ applyTo: "**"
 When we make a significant architectural, design, library, or data-model decision—or when I ask you to document a decision—create an ADR file in the appropriate folder based on its scope:
 
 - **Backend decisions** (APIs, database, auth, server logic): `backend/docs/adr/`
-- **Frontend decisions** (UI, state management, routing, client libraries): `frontend/docs/adr/`
+- **Frontend decisions** (UI, state management, routing, client libraries): `frontend/leave-managment/docs/adr/`
 - **Cross-cutting / full-stack decisions** (Docker, monorepo setup, shared contracts): `docs/adr/`
 
 ### Rules
