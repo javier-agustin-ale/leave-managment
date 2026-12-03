@@ -1,16 +1,12 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { compare } from 'bcrypt';
-import { Role } from '@prisma/client';
-import { LoginDto } from './dto/login.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LoginDto } from './dto/login.dto.js';
+import { AuthenticatedUser } from './interfaces/authenticated-user.interface.js';
 
-interface AuthenticatedUser {
-  id: string;
-  email: string;
+interface LoginUser extends AuthenticatedUser {
   fullName: string;
-  role: Role;
-  teamLeaderId: string | null;
   annualVacationAllowance: number;
 }
 
@@ -23,7 +19,7 @@ export class AuthService {
 
   async login(loginDto: LoginDto): Promise<{
     accessToken: string;
-    user: AuthenticatedUser;
+    user: LoginUser;
   }> {
     const user = await this.prisma.user.findUnique({
       where: { email: loginDto.email },
@@ -37,7 +33,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const authenticatedUser: AuthenticatedUser = {
+    const authenticatedUser: LoginUser = {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
