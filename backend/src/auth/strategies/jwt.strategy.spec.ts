@@ -1,0 +1,64 @@
+import { UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Role } from '@prisma/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { JwtStrategy } from './jwt.strategy.js';
+
+describe('JwtStrategy', () => {
+  const findUnique = vi.fn();
+  let strategy: JwtStrategy;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    strategy = new JwtStrategy(
+      new ConfigService({ JWT_SECRET: 'test-secret' }),
+      { user: { findUnique } } as unknown as PrismaService,
+    );
+  });
+
+  it('attaches the current active user fields from Prisma', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'employee@example.com',
+      role: Role.EMPLOYEE,
+      teamLeaderId: 'leader-id',
+      isActive: true,
+    });
+
+    await expect(strategy.validate({ sub: 'user-id' })).resolves.toEqual({
+      id: 'user-id',
+      email: 'employee@example.com',
+      role: Role.EMPLOYEE,
+      teamLeaderId: 'leader-id',
+    });
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: 'user-id' },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        teamLeaderId: true,
+        isActive: true,
+      },
+    });
+  });
+
+  it('rejects users that no longer exist or are inactive', async () => {
+    findUnique.mockResolvedValue(null);
+    await expect(
+      strategy.validate({ sub: 'missing-user' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    findUnique.mockResolvedValue({
+      id: 'inactive-user',
+      email: 'inactive@example.com',
+      role: Role.EMPLOYEE,
+      teamLeaderId: null,
+      isActive: false,
+    });
+    await expect(
+      strategy.validate({ sub: 'inactive-user' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
