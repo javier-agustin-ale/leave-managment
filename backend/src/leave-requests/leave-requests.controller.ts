@@ -1,0 +1,88 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import { Role } from '@prisma/client';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
+import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
+import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
+import { LeaveRequestsService } from './leave-requests.service.js';
+
+@ApiTags('Leave Requests')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('leave-requests')
+export class LeaveRequestsController {
+  constructor(private readonly leaveRequestsService: LeaveRequestsService) {}
+
+  @Get('my-balance')
+  @ApiOperation({ summary: 'Get the current user vacation balance' })
+  @ApiOkResponse({ description: 'Vacation balance for the current user' })
+  getMyBalance(@CurrentUser() user: AuthenticatedUser) {
+    return this.leaveRequestsService.getUserBalance(user.id);
+  }
+
+  @Get('my-requests')
+  @ApiOperation({ summary: 'List the current user leave requests' })
+  @ApiOkResponse({ description: 'Leave requests created by the current user' })
+  getMyRequests(@CurrentUser() user: AuthenticatedUser) {
+    return this.leaveRequestsService.getMyRequests(user.id);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create a leave request' })
+  @ApiCreatedResponse({ description: 'The created leave request' })
+  create(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateLeaveRequestDto,
+  ) {
+    return this.leaveRequestsService.createLeaveRequest(user.id, dto);
+  }
+
+  @Patch(':id/cancel')
+  @ApiOperation({ summary: 'Cancel a pending leave request' })
+  @ApiOkResponse({ description: 'The cancelled leave request' })
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.leaveRequestsService.cancelLeaveRequest(id, user.id);
+  }
+
+  @Get('team-pending')
+  @Roles(Role.TEAM_LEADER)
+  @ApiOperation({ summary: 'List pending leave requests from team members' })
+  @ApiOkResponse({ description: 'Pending leave requests from team members' })
+  getTeamPending(@CurrentUser() user: AuthenticatedUser) {
+    return this.leaveRequestsService.getTeamPendingRequests(user.id);
+  }
+
+  @Patch(':id/review')
+  @Roles(Role.TEAM_LEADER)
+  @ApiOperation({ summary: 'Approve or reject a team member leave request' })
+  @ApiOkResponse({ description: 'The reviewed leave request' })
+  review(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ReviewLeaveRequestDto,
+  ) {
+    return this.leaveRequestsService.reviewLeaveRequest(id, user.id, dto);
+  }
+}

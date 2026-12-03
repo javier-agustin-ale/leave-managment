@@ -1,5 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { LeaveStatus, Prisma } from '@prisma/client';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
+import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
+import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
+import { calculateWorkingDays } from './utils/working-days.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface UserVacationBalance {
@@ -56,5 +64,136 @@ export class LeaveRequestsService {
       pending,
       available: allowance - (used + pending),
     };
+  }
+
+  getMyRequests(userId: string) {
+    return this.prisma.leaveRequest.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async createLeaveRequest(userId: string, dto: CreateLeaveRequestDto) {
+    const startDate = new Date(dto.startDate);
+    const endDate = new Date(dto.endDate);
+    if (endDate < startDate) {
+      throw new BadRequestException('endDate must be on or after startDate');
+    }
+
+    const workingDays = calculateWorkingDays(startDate, endDate);
+    if (workingDays <= 0) {
+      throw new BadRequestException(
+        'Leave request must include at least one working day',
+      );
+    }
+
+    const overlappingRequest = await this.prisma.leaveRequest.findFirst({
+      where: {
+        userId,
+        status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
+        startDate: { lte: endDate },
+        endDate: { gte: startDate },
+      },
+      select: { id: true },
+    });
+    if (overlappingRequest) {
+      throw new BadRequestException(
+        'Leave request overlaps an existing pending or approved request',
+      );
+    }
+
+    if (dto.type === LeaveType.VACATION) {
+      const balance = await this.getUserBalance(userId);
+      if (workingDays > balance.available) {
+        throw new BadRequestException(
+          'Insufficient vacation days available',
+        );
+      }
+    }
+
+    return this.prisma.leaveRequest.create({
+      data: {
+        userId,
+        type: dto.type,
+        startDate,
+        endDate,
+        workingDays,
+        reason: dto.reason,
+      },
+    });
+  }
+
+  async cancelLeaveRequest(requestId: string, userId: string) {
+    const request = await this.prisma.leaveRequest.findUnique({
+      where: { id: requestId },
+      select: { id: true, userId: true, status: true },
+    });
+    if (!request) {
+      throw new NotFoundException(`Leave request ${requestId} not found`);
+    }
+    if (request.userId !== userId) {
+      throw new ForbiddenException(
+        'You can only cancel your own leave requests',
+      );
+    }
+    if (request.status !== LeaveStatus.PENDING) {
+      throw new BadRequestException(
+        'Only pending leave requests can be cancelled',
+      );
+    }
+
+    return this.prisma.leaveRequest.update({
+      where: { id: requestId },
+      data: { status: LeaveStatus.CANCELLED },
+    });
+  }
+
+  getTeamPendingRequests(teamLeaderId: string) {
+    return this.prisma.leaveRequest.findMany({
+      where: {
+        status: LeaveStatus.PENDING,
+        user: { is: { teamLeaderId } },
+      },
+      include: {
+        user: { select: { fullName: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async reviewLeaveRequest(
+    requestId: string,
+    teamLeaderId: string,
+    dto: ReviewLeaveRequestDto,
+  ) {
+    const request = await this.prisma.leaveRequest.findUnique({
+      where: { id: requestId },
+      select: {
+        id: true,
+        status: true,
+        user: { select: { teamLeaderId: true } },
+      },
+    });
+    if (!request) {
+      throw new NotFoundException(`Leave request ${requestId} not found`);
+    }
+    if (request.user.teamLeaderId !== teamLeaderId) {
+      throw new ForbiddenException(
+        'You can only review requests from your team members',
+      );
+    }
+    if (request.status !== LeaveStatus.PENDING) {
+      throw new BadRequestException(
+        'Only pending leave requests can be reviewed',
+      );
+    }
+
+    return this.prisma.leaveRequest.update({
+      where: { id: requestId },
+      data: {
+        status: dto.status,
+        reviewerComment: dto.reviewerComment,
+      },
+    });
   }
 }
