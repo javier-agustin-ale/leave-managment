@@ -1,0 +1,123 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { FormField, email, form, minLength, required } from '@angular/forms/signals';
+import { ActivatedRoute, Router } from '@angular/router';
+import { finalize } from 'rxjs';
+import { AuthService } from '../../../core/auth/auth.service';
+
+interface LoginCredentials {
+  email: string;
+  password: string;
+}
+
+interface DemoCredential {
+  label: string;
+  email: string;
+  password: string;
+  initials: string;
+}
+
+@Component({
+  selector: 'app-login',
+  imports: [FormField],
+  templateUrl: './login.html',
+  styleUrl: './login.css',
+})
+export class LoginPage {
+  private readonly authService = inject(AuthService);
+  private readonly activatedRoute = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
+  protected readonly credentials = signal<LoginCredentials>({
+    email: '',
+    password: '',
+  });
+  protected readonly loginForm = form(this.credentials, (path) => {
+    required(path.email, { message: 'Enter your email address.' });
+    email(path.email, { message: 'Enter a valid email address.' });
+    required(path.password, { message: 'Enter your password.' });
+    minLength(path.password, 6, {
+      message: 'Your password must be at least 6 characters.',
+    });
+  });
+  protected readonly isLoading = signal(false);
+  protected readonly errorMessage = signal<string | null>(null);
+  protected readonly isAuthenticated = this.authService.isAuthenticated;
+  protected readonly currentUser = this.authService.currentUser;
+
+  protected readonly demoCredentials: readonly DemoCredential[] = [
+    {
+      label: 'Admin',
+      email: 'admin@company.com',
+      password: 'Admin123!',
+      initials: 'A',
+    },
+    {
+      label: 'Team Leader',
+      email: 'leader@company.com',
+      password: 'Leader123!',
+      initials: 'TL',
+    },
+    {
+      label: 'Employee',
+      email: 'employee1@company.com',
+      password: 'Employee123!',
+      initials: 'E',
+    },
+  ];
+
+  protected fillDemoCredentials(demo: DemoCredential): void {
+    this.credentials.set({ email: demo.email, password: demo.password });
+    this.errorMessage.set(null);
+  }
+
+  protected submit(event: SubmitEvent): void {
+    event.preventDefault();
+    this.loginForm().markAsTouched();
+
+    if (this.loginForm().invalid() || this.isLoading()) {
+      return;
+    }
+
+    this.errorMessage.set(null);
+    this.isLoading.set(true);
+    const { email: userEmail, password } = this.credentials();
+
+    this.authService
+      .login(userEmail.trim(), password)
+      .pipe(finalize(() => this.isLoading.set(false)))
+      .subscribe({
+        next: () => this.navigateToReturnUrl(),
+        error: (error: unknown) => {
+          this.errorMessage.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  protected logout(): void {
+    this.authService.logout();
+  }
+
+  private navigateToReturnUrl(): void {
+    const returnUrl =
+      this.activatedRoute.snapshot.queryParamMap.get('returnUrl');
+
+    if (returnUrl?.startsWith('/') && !returnUrl.startsWith('//')) {
+      void this.router.navigateByUrl(returnUrl);
+    }
+  }
+
+  private getErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 0) {
+        return 'We couldn’t reach the server. Check your connection and try again.';
+      }
+
+      if (error.status === 401) {
+        return 'That email and password don’t match. Please try again.';
+      }
+    }
+
+    return 'We couldn’t sign you in. Please try again.';
+  }
+}
