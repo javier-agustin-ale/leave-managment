@@ -24,8 +24,8 @@ export const routes: Routes = [
             'Keep your leave requests, upcoming time away, and balance in one place.',
         },
         loadComponent: () =>
-          import('./layout/shell/shell-page').then(
-            (module) => module.ShellPage,
+          import('./features/my-space/my-space').then(
+            (module) => module.MySpace,
           ),
       },
       {
