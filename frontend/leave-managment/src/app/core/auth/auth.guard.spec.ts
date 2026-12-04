@@ -56,9 +56,13 @@ describe('auth guards', () => {
     const route = {} as ActivatedRouteSnapshot;
     const state = {} as RouterStateSnapshot;
 
-    expect(
-      TestBed.runInInjectionContext(() => administratorGuard(route, state)),
-    ).toBe(false);
+    const deniedDecision = TestBed.runInInjectionContext(() =>
+      administratorGuard(route, state),
+    );
+    expect(deniedDecision).toBeInstanceOf(UrlTree);
+    expect(TestBed.inject(Router).serializeUrl(deniedDecision as UrlTree)).toBe(
+      '/my-space',
+    );
     expect(
       TestBed.runInInjectionContext(() => employeeGuard(route, state)),
     ).toBe(true);
