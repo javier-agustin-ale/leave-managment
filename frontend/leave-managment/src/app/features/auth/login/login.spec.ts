@@ -4,7 +4,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { AuthResponse, User } from '../../../core/models/models';
 import { environment } from '../../../../environments/environment';
 import { LoginPage } from './login';
@@ -29,7 +29,7 @@ describe('LoginPage', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([]),
+        provideRouter([{ path: 'login', component: LoginPage }]),
       ],
     }).compileComponents();
 
@@ -99,6 +99,9 @@ describe('LoginPage', () => {
   });
 
   it('shows the signed-in state after a successful login', () => {
+    const navigateByUrl = vi
+      .spyOn(TestBed.inject(Router), 'navigateByUrl')
+      .mockResolvedValue(true);
     const demoButton = fixture.nativeElement.querySelector(
       '[aria-label="Fill Admin demo credentials"]',
     ) as HTMLButtonElement;
@@ -119,5 +122,28 @@ describe('LoginPage', () => {
 
     expect(fixture.nativeElement.textContent).toContain('Welcome, System Administrator.');
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    expect(navigateByUrl).toHaveBeenCalledWith('/my-space');
+  });
+
+  it('navigates to the requested URL after a successful login', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/login?returnUrl=%2Fadmin%2Fusers');
+    const navigateByUrl = vi
+      .spyOn(router, 'navigateByUrl')
+      .mockResolvedValue(true);
+    const demoButton = fixture.nativeElement.querySelector(
+      '[aria-label="Fill Admin demo credentials"]',
+    ) as HTMLButtonElement;
+    demoButton.click();
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    httpTestingController
+      .expectOne(`${environment.apiUrl}/auth/login`)
+      .flush({ accessToken: 'test-token', user });
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/admin/users');
   });
 });
