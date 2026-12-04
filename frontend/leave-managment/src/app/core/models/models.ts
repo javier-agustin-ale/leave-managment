@@ -1,0 +1,59 @@
+export type Role = 'EMPLOYEE' | 'TEAM_LEADER' | 'ADMINISTRATOR';
+
+export type LeaveType = 'VACATION' | 'SICK' | 'PERSONAL';
+
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export type AvailabilityStatus = 'PRESENT' | 'ABSENT';
+
+export interface User {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  teamLeaderId: string | null;
+  annualVacationAllowance: number;
+}
+
+export interface TeamLeaderSummary {
+  id: string;
+  fullName: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  userId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  workingDays: number;
+  reason: string | null;
+  reviewerComment: string | null;
+  status: LeaveStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AvailabilityLeaveRequest = Pick<
+  LeaveRequest,
+  'id' | 'type' | 'startDate' | 'endDate' | 'workingDays' | 'reason' | 'status'
+>;
+
+export interface UserAvailability extends User {
+  isActive: boolean;
+  teamLeader: TeamLeaderSummary | null;
+  leaveRequests: AvailabilityLeaveRequest[];
+  presenceStatus: AvailabilityStatus;
+}
+
+export interface VacationBalance {
+  allowance: number;
+  used: number;
+  pending: number;
+  available: number;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  user: User;
+}

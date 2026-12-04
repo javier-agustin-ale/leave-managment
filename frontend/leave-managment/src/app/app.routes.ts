@@ -1,3 +1,78 @@
 import { Routes } from '@angular/router';
+import { authGuard } from './core/auth/auth.guard';
+import { roleGuard } from './core/auth/role.guard';
 
-export const routes: Routes = [];
+export const routes: Routes = [
+  {
+    path: 'login',
+    title: 'Sign In · TimeOff',
+    loadComponent: () =>
+      import('./features/auth/login/login').then((module) => module.LoginPage),
+  },
+  {
+    path: '',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./layout/shell/shell').then((module) => module.Shell),
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'my-space' },
+      {
+        path: 'my-space',
+        title: 'My Space',
+        data: {
+          description:
+            'Keep your leave requests, upcoming time away, and balance in one place.',
+        },
+        loadComponent: () =>
+          import('./layout/shell/shell-page').then(
+            (module) => module.ShellPage,
+          ),
+      },
+      {
+        path: 'team-approvals',
+        canActivate: [roleGuard(['TEAM_LEADER'])],
+        title: 'Team Approvals',
+        data: {
+          description:
+            'Review leave requests from your team and keep everyone in sync.',
+        },
+        loadComponent: () =>
+          import('./layout/shell/shell-page').then(
+            (module) => module.ShellPage,
+          ),
+      },
+      {
+        path: 'admin',
+        children: [
+          {
+            path: 'availability',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            title: 'Company Availability',
+            data: {
+              description:
+                'See approved time away across the company at a glance.',
+            },
+            loadComponent: () =>
+              import('./layout/shell/shell-page').then(
+                (module) => module.ShellPage,
+              ),
+          },
+          {
+            path: 'users',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            title: 'Manage Users',
+            data: {
+              description:
+                'Manage employee accounts, roles, and team assignments.',
+            },
+            loadComponent: () =>
+              import('./layout/shell/shell-page').then(
+                (module) => module.ShellPage,
+              ),
+          },
+        ],
+      },
+    ],
+  },
+  { path: '**', redirectTo: 'login' },
+];
