@@ -53,8 +53,8 @@ export const routes: Routes = [
                 'See approved time away across the company at a glance.',
             },
             loadComponent: () =>
-              import('./layout/shell/shell-page').then(
-                (module) => module.ShellPage,
+              import('./features/admin/availability/availability').then(
+                (module) => module.AdminAvailability,
               ),
           },
           {
