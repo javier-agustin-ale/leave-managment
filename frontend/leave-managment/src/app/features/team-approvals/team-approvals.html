@@ -1,4 +1,43 @@
 <section class="space-y-6">
+  @if (successMessage(); as message) {
+    <div
+      class="fixed bottom-5 right-5 z-40 flex max-w-sm items-center gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-800 shadow-lg shadow-slate-900/10"
+      role="status"
+      aria-live="polite"
+    >
+      <span
+        class="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" fill="none" class="size-4">
+          <path
+            d="m5 12.5 4.25 4.25L19 7"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </span>
+      <span>{{ message }}</span>
+      <button
+        type="button"
+        class="ml-auto rounded-lg p-1 text-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        aria-label="Dismiss notification"
+        (click)="dismissSuccessMessage()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" class="size-4" aria-hidden="true">
+          <path
+            d="m6 6 12 12M18 6 6 18"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
+    </div>
+  }
+
   <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
     <div>
       <p class="text-sm font-semibold text-indigo-600">Team workspace</p>
@@ -12,8 +51,8 @@
     <button
       type="button"
       class="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
-      [disabled]="isLoading()"
-      [attr.aria-busy]="isLoading()"
+      [disabled]="isLoading() || isSubmittingReview()"
+      [attr.aria-busy]="isLoading() || isSubmittingReview()"
       (click)="refreshRequests()"
     >
       <svg
@@ -39,7 +78,7 @@
     </button>
   </header>
 
-  @if (errorMessage(); as message) {
+  @if (error(); as message) {
     <div
       class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
       role="alert"
@@ -84,8 +123,8 @@
       <div>
         <h2 class="text-sm font-semibold text-slate-600">Pending Requests</h2>
         <p class="mt-1 text-3xl font-bold tracking-tight text-slate-950">
-          @if (pendingRequests(); as requests) {
-            <span>{{ pendingRequestCount() }}</span>
+          @if (pendingRequests() !== null) {
+            {{ pendingRequestCount() }}
           } @else {
             <span aria-label="Pending request count unavailable">—</span>
           }
@@ -98,4 +137,344 @@
       </span>
     </div>
   </section>
+
+  @if (isLoading() && pendingRequests() === null) {
+    <section
+      aria-label="Loading pending requests"
+      aria-busy="true"
+      class="space-y-4"
+    >
+      @for (card of [1, 2, 3]; track card) {
+        <article
+          class="animate-pulse rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6"
+          aria-hidden="true"
+        >
+          <div class="flex items-start gap-4">
+            <div class="size-12 shrink-0 rounded-full bg-slate-100"></div>
+            <div class="min-w-0 flex-1">
+              <div class="h-4 w-36 rounded bg-slate-100"></div>
+              <div class="mt-2 h-3 w-48 max-w-full rounded bg-slate-100"></div>
+              <div class="mt-6 flex flex-wrap gap-3">
+                <div class="h-6 w-24 rounded-full bg-slate-100"></div>
+                <div class="h-6 w-48 max-w-full rounded-full bg-slate-100"></div>
+                <div class="h-6 w-28 rounded-full bg-slate-100"></div>
+              </div>
+              <div class="mt-5 h-4 w-3/4 rounded bg-slate-100"></div>
+              <div class="mt-6 flex justify-end gap-3">
+                <div class="h-10 w-24 rounded-xl bg-slate-100"></div>
+                <div class="h-10 w-24 rounded-xl bg-slate-100"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      }
+    </section>
+  } @else if (pendingRequests(); as requests) {
+    @if (requests.length === 0) {
+      <section
+        class="rounded-2xl border border-slate-200/80 bg-white px-6 py-12 text-center shadow-sm sm:py-16"
+        aria-label="No pending requests"
+      >
+        <span
+          class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 24 24" fill="none" class="size-7">
+            <path
+              d="m5 12.5 4.25 4.25L19 7"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="9"
+              stroke="currentColor"
+              stroke-width="1.6"
+            />
+          </svg>
+        </span>
+        <h2 class="mt-5 text-lg font-bold tracking-tight text-slate-950">
+          All caught up!
+        </h2>
+        <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600">
+          There are no pending time-off requests from your team members. New
+          requests will show up here when they need your review.
+        </p>
+      </section>
+    } @else {
+      <section aria-label="Pending team requests" class="space-y-4">
+        @for (request of requests; track request.id) {
+          <article
+            class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/[0.03] transition hover:shadow-md sm:p-6"
+          >
+            <div class="flex flex-col gap-5 sm:flex-row sm:items-start">
+              <div class="flex min-w-0 flex-1 items-start gap-3">
+                <span
+                  class="flex size-12 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700"
+                  aria-hidden="true"
+                >
+                  {{ employeeInitials(request.user?.fullName) }}
+                </span>
+                <div class="min-w-0">
+                  <h2 class="truncate font-semibold text-slate-950">
+                    {{ request.user?.fullName ?? 'Team member' }}
+                  </h2>
+                  <p class="mt-0.5 truncate text-sm text-slate-500">
+                    {{ request.user?.email ?? 'Email unavailable' }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+                <span
+                  class="rounded-full px-3 py-1 text-xs font-semibold"
+                  [class]="typeClass(request.type)"
+                >
+                  {{ typeLabel(request.type) }}
+                </span>
+                <span
+                  class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    class="size-3.5 text-slate-500"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M7.5 3.75v3m9-3v3m-12 2.25h15M6 4.5h12A1.5 1.5 0 0 1 19.5 6v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 6 4.5Z"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span>
+                    {{ request.startDate | date: 'MMM d, y' }} –
+                    {{ request.endDate | date: 'MMM d, y' }}
+                  </span>
+                </span>
+                <span
+                  class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"
+                >
+                  {{ request.workingDays }}
+                  {{
+                    request.workingDays === 1 ? 'working day' : 'working days'
+                  }}
+                </span>
+              </div>
+            </div>
+
+            <div class="mt-5 border-t border-slate-100 pt-4">
+              <p class="text-sm leading-6 text-slate-700">
+                @if (request.reason?.trim()) {
+                  {{ request.reason }}
+                } @else {
+                  <span class="italic text-slate-400">No reason provided</span>
+                }
+              </p>
+              <p class="mt-2 text-xs text-slate-500">
+                Submitted {{ request.createdAt | date: 'MMM d, y' }}
+              </p>
+            </div>
+
+            <div
+              class="mt-5 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end"
+            >
+              <button
+                type="button"
+                [attr.aria-label]="
+                  'Reject request from ' +
+                  (request.user?.fullName ?? 'team member')
+                "
+                class="inline-flex min-h-10 items-center justify-center rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="isLoading() || isSubmittingReview()"
+                (click)="openReviewDialog(request, 'REJECTED')"
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                [attr.aria-label]="
+                  'Approve request from ' +
+                  (request.user?.fullName ?? 'team member')
+                "
+                class="inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-600 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:border-emerald-700 hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="isLoading() || isSubmittingReview()"
+                (click)="openReviewDialog(request, 'APPROVED')"
+              >
+                Approve
+              </button>
+            </div>
+          </article>
+        }
+      </section>
+    }
+  }
+
+  @if (reviewDialog(); as review) {
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-sm"
+      role="presentation"
+      (click)="closeReviewDialog()"
+    >
+      <section
+        class="my-auto w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="review-dialog-title"
+        aria-describedby="review-dialog-description"
+        tabindex="-1"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+          <div>
+            <p class="text-sm font-semibold text-indigo-600">Team request</p>
+            <h2
+              id="review-dialog-title"
+              class="mt-1 text-xl font-bold tracking-tight text-slate-950"
+            >
+              @if (review.status === 'APPROVED') {
+                Approve request
+              } @else {
+                Reject request
+              }
+            </h2>
+          </div>
+          <button
+            type="button"
+            class="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+            aria-label="Close review dialog"
+            [disabled]="isSubmittingReview()"
+            (click)="closeReviewDialog()"
+          >
+            <svg viewBox="0 0 24 24" fill="none" class="size-5" aria-hidden="true">
+              <path
+                d="m6 6 12 12M18 6 6 18"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+
+        <div class="space-y-5 px-5 py-5 sm:px-6">
+          <p id="review-dialog-description" class="text-sm leading-6 text-slate-600">
+            You’re about to
+            @if (review.status === 'APPROVED') {
+              approve
+            } @else {
+              reject
+            }
+            this time-off request from
+            <span class="font-semibold text-slate-900">
+              {{ review.request.user?.fullName ?? 'Team member' }}
+            </span>.
+          </p>
+
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="font-semibold text-slate-950">
+                  {{ review.request.user?.fullName ?? 'Team member' }}
+                </p>
+                <p class="mt-0.5 text-sm text-slate-500">
+                  {{ review.request.user?.email ?? 'Email unavailable' }}
+                </p>
+              </div>
+              <span
+                class="shrink-0 rounded-full px-3 py-1 text-xs font-semibold"
+                [class]="typeClass(review.request.type)"
+              >
+                {{ typeLabel(review.request.type) }}
+              </span>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-2 text-sm">
+              <span class="rounded-full bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200">
+                {{ review.request.startDate | date: 'MMM d, y' }} –
+                {{ review.request.endDate | date: 'MMM d, y' }}
+              </span>
+              <span class="rounded-full bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700">
+                {{ review.request.workingDays }}
+                {{
+                  review.request.workingDays === 1
+                    ? 'working day'
+                    : 'working days'
+                }}
+              </span>
+            </div>
+          </div>
+
+          <form (submit)="confirmReview($event)">
+            <label
+              for="reviewer-comment"
+              class="mb-2 block text-sm font-semibold text-slate-700"
+            >
+              Note for the employee
+              <span class="font-normal text-slate-400">(optional)</span>
+            </label>
+            <textarea
+              id="reviewer-comment"
+              rows="3"
+              [formField]="reviewForm.reviewerComment"
+              placeholder="Add a note for the employee (optional)..."
+              class="block w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50"
+            ></textarea>
+
+            @if (reviewError(); as message) {
+              <div
+                class="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-800"
+                role="alert"
+                aria-live="assertive"
+              >
+                {{ message }}
+              </div>
+            }
+
+            <footer class="mt-6 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                class="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="isSubmittingReview()"
+                (click)="closeReviewDialog()"
+              >
+                Cancel
+              </button>
+              @if (review.status === 'APPROVED') {
+                <button
+                  type="submit"
+                  class="inline-flex min-h-10 items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-label="Confirm approval"
+                  [disabled]="isSubmittingReview()"
+                >
+                  @if (isSubmittingReview()) {
+                    Approving…
+                  } @else {
+                    Confirm approval
+                  }
+                </button>
+              } @else {
+                <button
+                  type="submit"
+                  class="inline-flex min-h-10 items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-label="Confirm rejection"
+                  [disabled]="isSubmittingReview()"
+                >
+                  @if (isSubmittingReview()) {
+                    Rejecting…
+                  } @else {
+                    Confirm rejection
+                  }
+                </button>
+              }
+            </footer>
+          </form>
+        </div>
+      </section>
+    </div>
+  }
 </section>
