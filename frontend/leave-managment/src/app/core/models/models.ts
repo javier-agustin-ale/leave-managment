@@ -23,6 +23,11 @@ export interface TeamLeaderSummary {
 export interface LeaveRequest {
   id: string;
   userId: string;
+  user?: {
+    id: string;
+    fullName: string;
+    email: string;
+  };
   type: LeaveType;
   startDate: string;
   endDate: string;

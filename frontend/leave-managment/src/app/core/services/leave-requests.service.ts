@@ -28,6 +28,20 @@ export class LeaveRequestsService {
     return this.http.get<LeaveRequest[]>(`${this.endpoint}/my-requests`);
   }
 
+  getTeamPendingRequests(): Observable<LeaveRequest[]> {
+    return this.http.get<LeaveRequest[]>(`${this.endpoint}/team-pending`);
+  }
+
+  reviewRequest(
+    id: string,
+    payload: { status: 'APPROVED' | 'REJECTED'; reviewerComment?: string },
+  ): Observable<LeaveRequest> {
+    return this.http.patch<LeaveRequest>(
+      `${this.endpoint}/${id}/review`,
+      payload,
+    );
+  }
+
   createRequest(payload: CreateLeaveRequestPayload): Observable<LeaveRequest> {
     return this.http.post<LeaveRequest>(this.endpoint, payload);
   }
