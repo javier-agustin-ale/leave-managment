@@ -13,6 +13,8 @@ export interface User {
   role: Role;
   teamLeaderId: string | null;
   annualVacationAllowance: number;
+  isActive?: boolean;
+  teamLeader?: TeamLeaderSummary | null;
 }
 
 export interface TeamLeaderSummary {

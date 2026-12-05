@@ -66,8 +66,8 @@ export const routes: Routes = [
                 'Manage employee accounts, roles, and team assignments.',
             },
             loadComponent: () =>
-              import('./layout/shell/shell-page').then(
-                (module) => module.ShellPage,
+              import('./features/admin/users/users').then(
+                (module) => module.AdminUsers,
               ),
           },
         ],
