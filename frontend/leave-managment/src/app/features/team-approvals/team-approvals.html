@@ -1,0 +1,101 @@
+<section class="space-y-6">
+  <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <p class="text-sm font-semibold text-indigo-600">Team workspace</p>
+      <h1 class="mt-1 text-3xl font-bold tracking-tight text-slate-950">
+        Team Approvals
+      </h1>
+      <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+        Review and manage time-off requests from your direct reports
+      </p>
+    </div>
+    <button
+      type="button"
+      class="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
+      [disabled]="isLoading()"
+      [attr.aria-busy]="isLoading()"
+      (click)="refreshRequests()"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        class="size-4"
+        [class.animate-spin]="isLoading()"
+        aria-hidden="true"
+      >
+        <path
+          d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4m-4 5a8 8 0 0 0 14.9 3M20 20v-4h-4"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      @if (isLoading()) {
+        <span>Refreshing</span>
+      } @else {
+        <span>Refresh</span>
+      }
+    </button>
+  </header>
+
+  @if (errorMessage(); as message) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+      role="alert"
+    >
+      <p>{{ message }}</p>
+      <button
+        type="button"
+        class="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+        (click)="refreshRequests()"
+      >
+        Try again
+      </button>
+    </div>
+  }
+
+  <section
+    aria-label="Team approval summary"
+    class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/[0.03] sm:p-6"
+  >
+    <div class="flex items-center gap-4">
+      <span
+        class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" fill="none" class="size-6">
+          <circle
+            cx="12"
+            cy="12"
+            r="8.25"
+            stroke="currentColor"
+            stroke-width="1.7"
+          />
+          <path
+            d="M12 7.5v5l3 1.75"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </span>
+      <div>
+        <h2 class="text-sm font-semibold text-slate-600">Pending Requests</h2>
+        <p class="mt-1 text-3xl font-bold tracking-tight text-slate-950">
+          @if (pendingRequests(); as requests) {
+            <span>{{ pendingRequestCount() }}</span>
+          } @else {
+            <span aria-label="Pending request count unavailable">—</span>
+          }
+        </p>
+      </div>
+      <span
+        class="ml-auto hidden rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 sm:inline-flex"
+      >
+        Awaiting your action
+      </span>
+    </div>
+  </section>
+</section>

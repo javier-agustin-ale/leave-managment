@@ -34,11 +34,11 @@ export const routes: Routes = [
         title: 'Team Approvals',
         data: {
           description:
-            'Review leave requests from your team and keep everyone in sync.',
+            'Review and manage time-off requests from your direct reports',
         },
         loadComponent: () =>
-          import('./layout/shell/shell-page').then(
-            (module) => module.ShellPage,
+          import('./features/team-approvals/team-approvals').then(
+            (module) => module.TeamApprovals,
           ),
       },
       {
