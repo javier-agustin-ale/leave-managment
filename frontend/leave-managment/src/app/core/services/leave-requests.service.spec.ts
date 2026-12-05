@@ -42,6 +42,32 @@ describe('LeaveRequestsService', () => {
     httpTestingController.expectOne(`${endpoint}/my-requests`).flush([]);
   });
 
+  it('gets team pending requests', () => {
+    service.getTeamPendingRequests().subscribe();
+    const request = httpTestingController.expectOne(
+      `${endpoint}/team-pending`,
+    );
+
+    expect(request.request.method).toBe('GET');
+    request.flush([]);
+  });
+
+  it('reviews a request through the expected endpoint', () => {
+    const payload = {
+      status: 'REJECTED' as const,
+      reviewerComment: 'Insufficient coverage',
+    };
+
+    service.reviewRequest('request-id', payload).subscribe();
+    const request = httpTestingController.expectOne(
+      `${endpoint}/request-id/review`,
+    );
+
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual(payload);
+    request.flush({});
+  });
+
   it('creates a request and cancels it through the expected endpoints', () => {
     const payload = {
       type: 'VACATION' as const,
