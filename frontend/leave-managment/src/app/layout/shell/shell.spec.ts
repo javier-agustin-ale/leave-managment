@@ -1,15 +1,18 @@
 import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
+import { environment } from '../../../environments/environment';
 import { User } from '../../core/models/models';
 import { Shell } from './shell';
 
 describe('Shell', () => {
   let fixture: ComponentFixture<Shell>;
+  let httpTestingController: HttpTestingController;
 
   const createShell = (user: User): void => {
-    localStorage.setItem('access_token', 'test-token');
-    localStorage.setItem('user', JSON.stringify(user));
+    TestBed.inject(AuthService).currentUser.set(user);
     fixture = TestBed.createComponent(Shell);
     fixture.detectChanges();
   };
@@ -24,15 +27,15 @@ describe('Shell', () => {
   };
 
   beforeEach(() => {
-    localStorage.clear();
     TestBed.configureTestingModule({
       imports: [Shell],
-      providers: [provideHttpClient(), provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
+    httpTestingController = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
-    localStorage.clear();
+    httpTestingController.verify();
   });
 
   it('shows only My Space for employees and displays their profile', () => {
@@ -76,28 +79,26 @@ describe('Shell', () => {
     openButton.click();
     fixture.detectChanges();
 
-    expect(
-      element.querySelector('header button[aria-label="Close navigation"]'),
-    ).toBeTruthy();
+    expect(element.querySelector('header button[aria-label="Close navigation"]')).toBeTruthy();
     expect(
       element
         .querySelector('header button[aria-label="Close navigation"]')
         ?.getAttribute('aria-expanded'),
     ).toBe('true');
 
-    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-    const signOutButton = Array.from(
-      element.querySelectorAll('header button'),
-    ).find(
+    const navigateByUrl = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const signOutButton = Array.from(element.querySelectorAll('header button')).find(
       (button): button is HTMLButtonElement =>
-        button instanceof HTMLButtonElement &&
-        button.textContent?.includes('Sign out') === true,
+        button instanceof HTMLButtonElement && button.textContent?.includes('Sign out') === true,
     );
     signOutButton?.click();
     fixture.detectChanges();
 
-    expect(localStorage.getItem('access_token')).toBeNull();
-    expect(localStorage.getItem('user')).toBeNull();
     expect(element.textContent).not.toContain('Taylor Employee');
+    const request = httpTestingController.expectOne(`${environment.apiUrl}/auth/logout`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+    request.flush({ message: 'Logged out' });
+    expect(navigateByUrl).toHaveBeenCalledWith('/login');
   });
 });

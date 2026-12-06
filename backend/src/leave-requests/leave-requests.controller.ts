@@ -9,7 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
@@ -26,7 +26,7 @@ import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { LeaveRequestsService } from './leave-requests.service.js';
 
 @ApiTags('Leave Requests')
-@ApiBearerAuth()
+@ApiCookieAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('leave-requests')
 export class LeaveRequestsController {

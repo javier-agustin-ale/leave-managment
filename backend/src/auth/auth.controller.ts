@@ -5,22 +5,31 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { LoginResponseDto, UserProfileDto } from './dto/auth-responses.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface.js';
+
+const ACCESS_TOKEN_COOKIE = 'access_token';
+const accessTokenCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+};
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -33,13 +42,27 @@ export class AuthController {
   @ApiOkResponse({ type: LoginResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid login request' })
   @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
-  login(@Body() loginDto: LoginDto): Promise<LoginResponseDto> {
-    return this.authService.login(loginDto);
+  async login(
+    @Body() loginDto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<LoginResponseDto> {
+    const { accessToken, user } = await this.authService.login(loginDto);
+    res.cookie(ACCESS_TOKEN_COOKIE, accessToken, accessTokenCookieOptions);
+    return { user };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Log out and clear the access-token cookie' })
+  @ApiOkResponse({ description: 'Logged out' })
+  logout(@Res({ passthrough: true }) res: Response): { message: string } {
+    res.clearCookie(ACCESS_TOKEN_COOKIE, accessTokenCookieOptions);
+    return { message: 'Logged out' };
   }
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth()
   @ApiOperation({ summary: 'Get the current authenticated user profile' })
   @ApiOkResponse({ type: UserProfileDto })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })

@@ -1,11 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
-import {
-  HttpTestingController,
-  provideHttpClientTesting,
-} from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { AuthResponse, User } from '../../../core/models/models';
+import { LoginResponse, User } from '../../../core/models/models';
 import { environment } from '../../../../environments/environment';
 import { LoginPage } from './login';
 
@@ -23,7 +20,6 @@ describe('LoginPage', () => {
   };
 
   beforeEach(async () => {
-    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [LoginPage],
       providers: [
@@ -40,7 +36,6 @@ describe('LoginPage', () => {
 
   afterEach(() => {
     httpTestingController.verify();
-    localStorage.clear();
   });
 
   it('fills the form with seeded admin demo credentials', () => {
@@ -51,13 +46,12 @@ describe('LoginPage', () => {
     demoButton.click();
     fixture.detectChanges();
 
-    expect(
-      (fixture.nativeElement.querySelector('#email') as HTMLInputElement).value,
-    ).toBe('admin@company.com');
-    expect(
-      (fixture.nativeElement.querySelector('#password') as HTMLInputElement)
-        .value,
-    ).toBe('Admin123!');
+    expect((fixture.nativeElement.querySelector('#email') as HTMLInputElement).value).toBe(
+      'admin@company.com',
+    );
+    expect((fixture.nativeElement.querySelector('#password') as HTMLInputElement).value).toBe(
+      'Admin123!',
+    );
   });
 
   it('shows field validation errors when submitted empty', () => {
@@ -68,9 +62,9 @@ describe('LoginPage', () => {
     expect(fixture.nativeElement.querySelector('#email-error')?.textContent).toContain(
       'Enter your email address.',
     );
-    expect(
-      fixture.nativeElement.querySelector('#password-error')?.textContent,
-    ).toContain('Enter your password.');
+    expect(fixture.nativeElement.querySelector('#password-error')?.textContent).toContain(
+      'Enter your password.',
+    );
     httpTestingController.expectNone(`${environment.apiUrl}/auth/login`);
   });
 
@@ -84,9 +78,7 @@ describe('LoginPage', () => {
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 
-    const request = httpTestingController.expectOne(
-      `${environment.apiUrl}/auth/login`,
-    );
+    const request = httpTestingController.expectOne(`${environment.apiUrl}/auth/login`);
     request.flush(
       { statusCode: 401, message: 'Invalid email or password' },
       { status: 401, statusText: 'Unauthorized' },
@@ -99,9 +91,7 @@ describe('LoginPage', () => {
   });
 
   it('shows the signed-in state after a successful login', () => {
-    const navigateByUrl = vi
-      .spyOn(TestBed.inject(Router), 'navigateByUrl')
-      .mockResolvedValue(true);
+    const navigateByUrl = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     const demoButton = fixture.nativeElement.querySelector(
       '[aria-label="Fill Admin demo credentials"]',
     ) as HTMLButtonElement;
@@ -111,13 +101,8 @@ describe('LoginPage', () => {
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 
-    const response: AuthResponse = {
-      accessToken: 'test-token',
-      user,
-    };
-    httpTestingController
-      .expectOne(`${environment.apiUrl}/auth/login`)
-      .flush(response);
+    const response: LoginResponse = { user };
+    httpTestingController.expectOne(`${environment.apiUrl}/auth/login`).flush(response);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('Welcome, System Administrator.');
@@ -128,9 +113,7 @@ describe('LoginPage', () => {
   it('navigates to the requested URL after a successful login', async () => {
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/login?returnUrl=%2Fadmin%2Fusers');
-    const navigateByUrl = vi
-      .spyOn(router, 'navigateByUrl')
-      .mockResolvedValue(true);
+    const navigateByUrl = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     const demoButton = fixture.nativeElement.querySelector(
       '[aria-label="Fill Admin demo credentials"]',
     ) as HTMLButtonElement;
@@ -140,9 +123,7 @@ describe('LoginPage', () => {
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 
-    httpTestingController
-      .expectOne(`${environment.apiUrl}/auth/login`)
-      .flush({ accessToken: 'test-token', user });
+    httpTestingController.expectOne(`${environment.apiUrl}/auth/login`).flush({ user });
 
     expect(navigateByUrl).toHaveBeenCalledWith('/admin/users');
   });

@@ -95,12 +95,13 @@ export class LoginPage {
   }
 
   protected logout(): void {
-    this.authService.logout();
+    this.authService.logout().subscribe({
+      error: (error: unknown) => console.error('Failed to clear the authentication cookie', error),
+    });
   }
 
   private navigateToReturnUrl(): void {
-    const returnUrl =
-      this.activatedRoute.snapshot.queryParamMap.get('returnUrl');
+    const returnUrl = this.activatedRoute.snapshot.queryParamMap.get('returnUrl');
 
     if (returnUrl?.startsWith('/') && !returnUrl.startsWith('//')) {
       void this.router.navigateByUrl(returnUrl);

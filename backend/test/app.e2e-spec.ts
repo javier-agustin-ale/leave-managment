@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
@@ -21,6 +22,22 @@ describe('AppController (e2e)', () => {
       .get('/')
       .expect(200)
       .expect('Hello World!');
+  });
+
+  it('rejects state-changing requests without a trusted Origin', () => {
+    return request(app.getHttpServer()).post('/auth/logout').expect(403);
+  });
+
+  it('allows state-changing requests from the configured frontend Origin', () => {
+    const frontendOrigin = app
+      .get(ConfigService)
+      .get('FRONTEND_ORIGIN', 'http://localhost:4200');
+
+    return request(app.getHttpServer())
+      .post('/auth/logout')
+      .set('Origin', frontendOrigin)
+      .expect(200)
+      .expect({ message: 'Logged out' });
   });
 
   afterEach(async () => {
