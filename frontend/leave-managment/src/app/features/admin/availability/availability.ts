@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { finalize } from 'rxjs';
@@ -12,27 +11,99 @@ import {
 import { CompanyAvailabilityParams, UsersService } from '../../../core/services/users.service';
 
 type StatusFilter = AvailabilityStatus | 'ALL';
-type DateFilter = 'startDate' | 'endDate';
 
-function todayDateInputValue(): string {
+interface CalendarDay {
+  date: string;
+  dayNumber: string;
+  weekday: string;
+  isoWeek: number;
+  isWeekend: boolean;
+  isToday: boolean;
+}
+
+interface CalendarWeek {
+  number: number;
+  days: CalendarDay[];
+}
+
+interface CalendarLeave {
+  id: string;
+  type: LeaveType;
+  startIndex: number;
+  span: number;
+  lane: number;
+  workingDays: number;
+  dateRange: string;
+}
+
+interface CalendarEmployee extends UserAvailability {
+  calendarLeaves: CalendarLeave[];
+  leaveLaneCount: number;
+}
+
+function currentMonthValue(): string {
   const date = new Date();
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return `${year}-${month}`;
+}
+
+function parseMonth(month: string): { year: number; monthIndex: number } {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return { year, monthIndex: monthNumber - 1 };
+}
+
+function toDateValue(year: number, monthIndex: number, day: number): string {
+  return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function dateOnlyValue(dateValue: string): string {
+  return dateValue.slice(0, 10);
+}
+
+function isoWeekNumber(year: number, monthIndex: number, day: number): number {
+  const date = new Date(Date.UTC(year, monthIndex, day));
+  const weekday = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - weekday);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  return Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+}
+
+function dateTimestamp(dateValue: string): number {
+  const [year, month, day] = dateOnlyValue(dateValue).split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function formatLeaveDateRange(startDate: string, endDate: string): string {
+  const [startYear, startMonth, startDay] = dateOnlyValue(startDate).split('-').map(Number);
+  const [endYear, endMonth, endDay] = dateOnlyValue(endDate).split('-').map(Number);
+  const start = new Date(Date.UTC(startYear, startMonth - 1, startDay));
+  const end = new Date(Date.UTC(endYear, endMonth - 1, endDay));
+  const startLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(startYear !== endYear ? { year: 'numeric' as const } : {}),
+    timeZone: 'UTC',
+  }).format(start);
+  const endLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(end);
+  return `${startLabel} – ${endLabel}`;
 }
 
 @Component({
   selector: 'app-admin-availability',
-  imports: [DatePipe],
   templateUrl: './availability.html',
 })
 export class AdminAvailability {
   private readonly usersService = inject(UsersService);
   private readonly refreshToken = signal(0);
 
-  protected readonly startDate = signal(todayDateInputValue());
-  protected readonly endDate = signal(todayDateInputValue());
+  protected readonly selectedMonth = signal(currentMonthValue());
+  protected readonly searchTerm = signal('');
   protected readonly statusFilter = signal<StatusFilter>('ALL');
   protected readonly teamLeaderFilter = signal('');
   protected readonly availability = signal<UserAvailability[] | null>(null);
@@ -42,21 +113,128 @@ export class AdminAvailability {
   protected readonly isTeamLeadersLoading = signal(true);
   protected readonly teamLeadersError = signal<string | null>(null);
 
+  protected readonly monthLabel = computed(() => {
+    const { year, monthIndex } = parseMonth(this.selectedMonth());
+    return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(
+      new Date(year, monthIndex, 1),
+    );
+  });
+  protected readonly monthRange = computed(() => {
+    const { year, monthIndex } = parseMonth(this.selectedMonth());
+    const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+    return {
+      startDate: toDateValue(year, monthIndex, 1),
+      endDate: toDateValue(year, monthIndex, lastDay),
+    };
+  });
+  protected readonly calendarDays = computed<CalendarDay[]>(() => {
+    const { year, monthIndex } = parseMonth(this.selectedMonth());
+    const today = new Date();
+    const todayValue = toDateValue(today.getFullYear(), today.getMonth(), today.getDate());
+    const dayCount = new Date(year, monthIndex + 1, 0).getDate();
+
+    return Array.from({ length: dayCount }, (_, index) => {
+      const day = index + 1;
+      const date = new Date(year, monthIndex, day);
+      return {
+        date: toDateValue(year, monthIndex, day),
+        dayNumber: String(day).padStart(2, '0'),
+        weekday: new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(date),
+        isoWeek: isoWeekNumber(year, monthIndex, day),
+        isWeekend: date.getDay() === 0 || date.getDay() === 6,
+        isToday: toDateValue(year, monthIndex, day) === todayValue,
+      };
+    });
+  });
+  protected readonly calendarWeeks = computed<CalendarWeek[]>(() => {
+    const weeks: CalendarWeek[] = [];
+    for (const day of this.calendarDays()) {
+      const currentWeek = weeks.at(-1);
+      if (currentWeek?.number === day.isoWeek) {
+        currentWeek.days.push(day);
+      } else {
+        weeks.push({ number: day.isoWeek, days: [day] });
+      }
+    }
+    return weeks;
+  });
   protected readonly availabilityParams = computed<CompanyAvailabilityParams>(() => {
     const status = this.statusFilter();
     const teamLeaderId = this.teamLeaderFilter();
+    const { startDate, endDate } = this.monthRange();
     return {
-      startDate: this.startDate(),
-      endDate: this.endDate(),
+      startDate,
+      endDate,
       ...(status === 'ALL' ? {} : { status }),
       ...(teamLeaderId ? { teamLeaderId } : {}),
     };
   });
+  protected readonly filteredAvailability = computed<CalendarEmployee[]>(() => {
+    const searchTerm = this.searchTerm().trim().toLocaleLowerCase();
+    const days = this.calendarDays();
+    const monthStart = days[0]?.date;
+    const monthEnd = days.at(-1)?.date;
+    if (!monthStart || !monthEnd) {
+      return [];
+    }
+
+    return (this.availability() ?? [])
+      .filter((person) => person.fullName.toLocaleLowerCase().includes(searchTerm))
+      .map((person) => {
+        const sortedLeaves = person.leaveRequests
+          .filter(
+            (leave) =>
+              leave.status === 'APPROVED' &&
+              dateTimestamp(leave.startDate) <= dateTimestamp(monthEnd) &&
+              dateTimestamp(leave.endDate) >= dateTimestamp(monthStart),
+          )
+          .map((leave) => {
+            const leaveStart = dateOnlyValue(leave.startDate);
+            const leaveEnd = dateOnlyValue(leave.endDate);
+            const clippedStart =
+              dateTimestamp(leaveStart) < dateTimestamp(monthStart) ? monthStart : leaveStart;
+            const clippedEnd =
+              dateTimestamp(leaveEnd) > dateTimestamp(monthEnd) ? monthEnd : leaveEnd;
+            return {
+              leave,
+              startIndex: Number(clippedStart.slice(-2)) - 1,
+              endIndex: Number(clippedEnd.slice(-2)) - 1,
+            };
+          })
+          .sort(
+            (left, right) => left.startIndex - right.startIndex || left.endIndex - right.endIndex,
+          );
+        const laneEndIndexes: number[] = [];
+        const calendarLeaves = sortedLeaves.map(({ leave, startIndex, endIndex }) => {
+          let lane = laneEndIndexes.findIndex((endIndexInLane) => endIndexInLane < startIndex);
+          if (lane === -1) {
+            lane = laneEndIndexes.length;
+          }
+          laneEndIndexes[lane] = endIndex;
+          return {
+            id: leave.id,
+            type: leave.type,
+            startIndex,
+            span: endIndex - startIndex + 1,
+            lane,
+            workingDays: leave.workingDays,
+            dateRange: formatLeaveDateRange(leave.startDate, leave.endDate),
+          };
+        });
+
+        return {
+          ...person,
+          calendarLeaves,
+          leaveLaneCount: Math.max(1, laneEndIndexes.length),
+        };
+      });
+  });
   protected readonly presentCount = computed(
-    () => this.availability()?.filter((person) => person.presenceStatus === 'PRESENT').length ?? 0,
+    () =>
+      this.filteredAvailability().filter((person) => person.presenceStatus === 'PRESENT').length,
   );
   protected readonly absentCount = computed(
-    () => this.availability()?.filter((person) => person.presenceStatus === 'ABSENT').length ?? 0,
+    () => this.filteredAvailability().filter((person) => person.presenceStatus === 'ABSENT').length,
   );
 
   private readonly availabilityEffect = effect((onCleanup) => {
@@ -83,16 +261,22 @@ export class AdminAvailability {
     this.loadTeamLeaders();
   }
 
-  protected setDateFilter(filter: DateFilter, event: Event): void {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement)) {
-      return;
-    }
+  protected changeMonth(offset: number): void {
+    const { year, monthIndex } = parseMonth(this.selectedMonth());
+    const nextMonth = new Date(year, monthIndex + offset, 1);
+    this.selectedMonth.set(
+      `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}`,
+    );
+  }
 
-    if (filter === 'startDate') {
-      this.startDate.set(input.value);
-    } else {
-      this.endDate.set(input.value);
+  protected goToCurrentMonth(): void {
+    this.selectedMonth.set(currentMonthValue());
+  }
+
+  protected setSearchTerm(event: Event): void {
+    const input = event.target;
+    if (input instanceof HTMLInputElement) {
+      this.searchTerm.set(input.value);
     }
   }
 
@@ -108,8 +292,8 @@ export class AdminAvailability {
   }
 
   protected resetFilters(): void {
-    this.startDate.set(todayDateInputValue());
-    this.endDate.set(todayDateInputValue());
+    this.goToCurrentMonth();
+    this.searchTerm.set('');
     this.statusFilter.set('ALL');
     this.teamLeaderFilter.set('');
   }
@@ -120,17 +304,6 @@ export class AdminAvailability {
 
   protected refreshTeamLeaders(): void {
     this.loadTeamLeaders();
-  }
-
-  protected roleClass(role: User['role']): string {
-    switch (role) {
-      case 'ADMINISTRATOR':
-        return 'bg-purple-50 text-purple-700 ring-purple-200';
-      case 'TEAM_LEADER':
-        return 'bg-indigo-50 text-indigo-700 ring-indigo-200';
-      case 'EMPLOYEE':
-        return 'bg-slate-100 text-slate-700 ring-slate-200';
-    }
   }
 
   protected roleLabel(role: User['role']): string {
@@ -149,10 +322,25 @@ export class AdminAvailability {
       case 'VACATION':
         return 'Vacation';
       case 'PERSONAL':
-        return 'Personal day';
+        return 'Personal leave';
       case 'SICK':
         return 'Sick leave';
     }
+  }
+
+  protected leaveTypeClass(type: LeaveType): string {
+    switch (type) {
+      case 'VACATION':
+        return 'border-emerald-300 bg-emerald-200/90 text-emerald-900';
+      case 'SICK':
+        return 'border-rose-300 bg-rose-200/90 text-rose-900';
+      case 'PERSONAL':
+        return 'border-sky-300 bg-sky-200/90 text-sky-900';
+    }
+  }
+
+  protected calendarGridColumns(): string {
+    return `minmax(14rem, 15rem) repeat(${this.calendarDays().length}, minmax(2.75rem, 1fr))`;
   }
 
   protected userInitials(fullName: string): string {
@@ -165,6 +353,16 @@ export class AdminAvailability {
         .join('')
         .toUpperCase() || 'U'
     );
+  }
+
+  protected dayCellClass(day: CalendarDay): string {
+    if (day.isToday) {
+      return 'border-x border-indigo-200 bg-indigo-100/80';
+    }
+    if (day.isWeekend) {
+      return 'bg-slate-200/80';
+    }
+    return 'bg-white';
   }
 
   private loadTeamLeaders(): void {
