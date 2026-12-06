@@ -1,12 +1,18 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
+import type { Request } from 'express';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface.js';
 
 interface JwtPayload {
   sub: string;
+}
+
+export function accessTokenFromCookie(request: Request): string | null {
+  const token = request?.cookies?.access_token;
+  return typeof token === 'string' ? token : null;
 }
 
 @Injectable()
@@ -16,7 +22,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: ExtractJwt.fromExtractors([accessTokenFromCookie]),
       ignoreExpiration: false,
       secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
     });

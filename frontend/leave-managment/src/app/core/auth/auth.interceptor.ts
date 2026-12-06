@@ -1,7 +1,4 @@
-import {
-  HttpErrorResponse,
-  HttpInterceptorFn,
-} from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
@@ -12,23 +9,18 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const authService = inject(AuthService);
   const router = inject(Router);
   const apiOrigin = new URL(environment.apiUrl).origin;
-  const requestOrigin = new URL(request.url, environment.apiUrl).origin;
+  const requestUrl = new URL(request.url, environment.apiUrl);
 
-  if (requestOrigin !== apiOrigin) {
+  if (requestUrl.origin !== apiOrigin) {
     return next(request);
   }
 
-  const token = authService.getAccessToken();
-  const authenticatedRequest = token
-    ? request.clone({
-        setHeaders: { Authorization: `Bearer ${token}` },
-      })
-    : request;
-
-  return next(authenticatedRequest).pipe(
+  return next(request.clone({ withCredentials: true })).pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401) {
-        authService.logout();
+      const expectedUnauthorized =
+        requestUrl.pathname === '/auth/me' || requestUrl.pathname === '/auth/login';
+      if (error instanceof HttpErrorResponse && error.status === 401 && !expectedUnauthorized) {
+        authService.clearCurrentUser();
         void router.navigateByUrl('/login');
       }
 

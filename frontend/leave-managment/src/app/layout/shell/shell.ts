@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { Role } from '../../core/models/models';
 
@@ -26,7 +26,6 @@ const ROLE_LABELS: Record<Role, string> = {
 })
 export class Shell {
   private readonly authService = inject(AuthService);
-  private readonly router = inject(Router);
 
   protected readonly isSidebarOpen = signal(false);
   protected readonly currentUser = this.authService.currentUser;
@@ -58,9 +57,7 @@ export class Shell {
       },
     ];
 
-    return items.filter(
-      (item) => !item.roles || (role !== null && item.roles.includes(role)),
-    );
+    return items.filter((item) => !item.roles || (role !== null && item.roles.includes(role)));
   });
   protected readonly userInitials = computed(() => {
     const fullName = this.currentUser()?.fullName;
@@ -86,8 +83,9 @@ export class Shell {
   }
 
   protected signOut(): void {
-    this.authService.logout();
     this.closeSidebar();
-    void this.router.navigateByUrl('/login');
+    this.authService.logout().subscribe({
+      error: (error: unknown) => console.error('Failed to clear the authentication cookie', error),
+    });
   }
 }

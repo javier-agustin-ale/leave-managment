@@ -22,9 +22,6 @@ export class UserProfileDto {
 }
 
 export class LoginResponseDto {
-  @ApiProperty()
-  accessToken!: string;
-
   @ApiProperty({ type: UserProfileDto })
   user!: UserProfileDto;
 }

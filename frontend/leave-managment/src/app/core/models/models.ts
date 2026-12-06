@@ -60,7 +60,6 @@ export interface VacationBalance {
   available: number;
 }
 
-export interface AuthResponse {
-  accessToken: string;
+export interface LoginResponse {
   user: User;
 }

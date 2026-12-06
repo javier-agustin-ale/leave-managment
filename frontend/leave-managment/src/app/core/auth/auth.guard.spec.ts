@@ -23,22 +23,14 @@ describe('auth guards', () => {
   };
 
   beforeEach(() => {
-    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideRouter([])],
     });
   });
 
-  afterEach(() => {
-    localStorage.clear();
-  });
-
   it('redirects unauthenticated users to login with their requested URL', () => {
     const decision = TestBed.runInInjectionContext(() =>
-      authGuard(
-        {} as ActivatedRouteSnapshot,
-        { url: '/dashboard' } as RouterStateSnapshot,
-      ),
+      authGuard({} as ActivatedRouteSnapshot, { url: '/dashboard' } as RouterStateSnapshot),
     );
 
     expect(decision).toBeInstanceOf(UrlTree);
@@ -48,26 +40,20 @@ describe('auth guards', () => {
   });
 
   it('allows only authenticated users with an allowed role', () => {
-    localStorage.setItem('access_token', 'access-token');
-    localStorage.setItem('user', JSON.stringify(user));
+    const authService = TestBed.inject(AuthService);
+    authService.currentUser.set(user);
 
     const administratorGuard = roleGuard(['ADMINISTRATOR']);
     const employeeGuard = roleGuard(['EMPLOYEE']);
     const route = {} as ActivatedRouteSnapshot;
     const state = {} as RouterStateSnapshot;
 
-    const deniedDecision = TestBed.runInInjectionContext(() =>
-      administratorGuard(route, state),
-    );
+    const deniedDecision = TestBed.runInInjectionContext(() => administratorGuard(route, state));
     expect(deniedDecision).toBeInstanceOf(UrlTree);
-    expect(TestBed.inject(Router).serializeUrl(deniedDecision as UrlTree)).toBe(
-      '/my-space',
-    );
-    expect(
-      TestBed.runInInjectionContext(() => employeeGuard(route, state)),
-    ).toBe(true);
+    expect(TestBed.inject(Router).serializeUrl(deniedDecision as UrlTree)).toBe('/my-space');
+    expect(TestBed.runInInjectionContext(() => employeeGuard(route, state))).toBe(true);
 
-    TestBed.inject(AuthService).logout();
+    authService.clearCurrentUser();
     const unauthenticatedDecision = TestBed.runInInjectionContext(() =>
       employeeGuard(route, state),
     );
