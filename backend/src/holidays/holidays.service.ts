@@ -1,9 +1,18 @@
-import { BadGatewayException, Injectable } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+} from '@nestjs/common';
 import type { CompanySettings } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface AvailableCountry {
   countryCode: string;
+  name: string;
+}
+
+export interface AvailableRegion {
+  regionCode: string;
   name: string;
 }
 
@@ -18,12 +27,37 @@ interface NagerHoliday extends PublicHoliday {
   counties: string[] | null;
 }
 
+interface NagerCountry {
+  countryCode: string;
+  name: string;
+}
+
 const API_BASE_URL = 'https://date.nager.at/api/v3';
 const SETTINGS_ID = 'default';
+const GERMAN_STATES: AvailableRegion[] = [
+  { regionCode: 'DE-BW', name: 'Baden-Württemberg' },
+  { regionCode: 'DE-BY', name: 'Bavaria' },
+  { regionCode: 'DE-BE', name: 'Berlin' },
+  { regionCode: 'DE-BB', name: 'Brandenburg' },
+  { regionCode: 'DE-HB', name: 'Bremen' },
+  { regionCode: 'DE-HH', name: 'Hamburg' },
+  { regionCode: 'DE-HE', name: 'Hesse' },
+  { regionCode: 'DE-MV', name: 'Mecklenburg-Vorpommern' },
+  { regionCode: 'DE-NI', name: 'Lower Saxony' },
+  { regionCode: 'DE-NW', name: 'North Rhine-Westphalia' },
+  { regionCode: 'DE-RP', name: 'Rhineland-Palatinate' },
+  { regionCode: 'DE-SL', name: 'Saarland' },
+  { regionCode: 'DE-SN', name: 'Saxony' },
+  { regionCode: 'DE-ST', name: 'Saxony-Anhalt' },
+  { regionCode: 'DE-SH', name: 'Schleswig-Holstein' },
+  { regionCode: 'DE-TH', name: 'Thuringia' },
+];
 
 @Injectable()
 export class HolidaysService {
   private availableCountriesCache: AvailableCountry[] | undefined;
+  private readonly availableRegionsCache = new Map<string, AvailableRegion[]>();
+  private readonly nagerHolidaysCache = new Map<string, NagerHoliday[]>();
   private readonly publicHolidaysCache = new Map<string, PublicHoliday[]>();
 
   constructor(private readonly prisma: PrismaService) {}
@@ -46,11 +80,38 @@ export class HolidaysService {
       throw new BadGatewayException('Nager.Date returned invalid country data');
     }
 
-    this.availableCountriesCache = data.map((country) => ({
+    this.availableCountriesCache = (data as NagerCountry[]).map((country) => ({
       countryCode: country.countryCode,
       name: country.name,
     }));
     return this.availableCountriesCache;
+  }
+
+  async getAvailableRegions(countryCode: string): Promise<AvailableRegion[]> {
+    const cachedRegions = this.availableRegionsCache.get(countryCode);
+    if (cachedRegions) {
+      return cachedRegions;
+    }
+
+    if (countryCode === 'DE') {
+      this.availableRegionsCache.set(countryCode, GERMAN_STATES);
+      return GERMAN_STATES;
+    }
+
+    const year = new Date().getUTCFullYear();
+    const holidays = await this.getNagerHolidays(year, countryCode);
+    const regionCodes = new Set<string>();
+    for (const holiday of holidays) {
+      for (const regionCode of holiday.counties ?? []) {
+        regionCodes.add(regionCode);
+      }
+    }
+
+    const regions = [...regionCodes]
+      .sort()
+      .map((regionCode) => ({ regionCode, name: regionCode }));
+    this.availableRegionsCache.set(countryCode, regions);
+    return regions;
   }
 
   getSettings(): Promise<CompanySettings> {
@@ -61,6 +122,7 @@ export class HolidaysService {
         id: SETTINGS_ID,
         countryCode: 'DE',
         countryName: 'Germany',
+        regionCode: null,
       },
     });
   }
@@ -68,17 +130,29 @@ export class HolidaysService {
   updateSettings(dto: {
     countryCode: string;
     countryName: string;
+    regionCode?: string | null;
   }): Promise<CompanySettings> {
+    if (
+      dto.regionCode &&
+      !dto.regionCode.startsWith(`${dto.countryCode}-`)
+    ) {
+      throw new BadRequestException(
+        'The selected region does not belong to the selected country',
+      );
+    }
+
     return this.prisma.companySettings.upsert({
       where: { id: SETTINGS_ID },
       update: {
         countryCode: dto.countryCode,
         countryName: dto.countryName,
+        regionCode: dto.regionCode ?? null,
       },
       create: {
         id: SETTINGS_ID,
         countryCode: dto.countryCode,
         countryName: dto.countryName,
+        regionCode: dto.regionCode ?? null,
       },
     });
   }
@@ -86,17 +160,51 @@ export class HolidaysService {
   async getPublicHolidays(
     year: number,
     countryCode?: string,
+    regionCode?: string,
   ): Promise<PublicHoliday[]> {
-    const selectedCountryCode =
-      countryCode ?? (await this.getSettings()).countryCode;
-    const cacheKey = `${selectedCountryCode}-${year}`;
+    let selectedCountryCode = countryCode;
+    let selectedRegionCode = regionCode;
+    if (selectedCountryCode === undefined) {
+      const settings = await this.getSettings();
+      selectedCountryCode = settings.countryCode;
+      selectedRegionCode ??= settings.regionCode ?? undefined;
+    }
+
+    const cacheKey = `${selectedCountryCode}-${selectedRegionCode ?? 'national'}-${year}`;
     const cachedHolidays = this.publicHolidaysCache.get(cacheKey);
     if (cachedHolidays) {
       return cachedHolidays;
     }
 
+    const nagerHolidays = await this.getNagerHolidays(
+      year,
+      selectedCountryCode,
+    );
+    const holidays = nagerHolidays
+      .filter(
+        (holiday) =>
+          holiday.global ||
+          holiday.counties === null ||
+          (selectedRegionCode !== undefined &&
+            holiday.counties.includes(selectedRegionCode)),
+      )
+      .map(({ date, localName, name }) => ({ date, localName, name }));
+    this.publicHolidaysCache.set(cacheKey, holidays);
+    return holidays;
+  }
+
+  private async getNagerHolidays(
+    year: number,
+    countryCode: string,
+  ): Promise<NagerHoliday[]> {
+    const cacheKey = `${countryCode}-${year}`;
+    const cachedHolidays = this.nagerHolidaysCache.get(cacheKey);
+    if (cachedHolidays) {
+      return cachedHolidays;
+    }
+
     const data = await this.fetchJson(
-      `${API_BASE_URL}/PublicHolidays/${year}/${encodeURIComponent(selectedCountryCode)}`,
+      `${API_BASE_URL}/PublicHolidays/${year}/${encodeURIComponent(countryCode)}`,
     );
     if (
       !Array.isArray(data) ||
@@ -105,10 +213,8 @@ export class HolidaysService {
       throw new BadGatewayException('Nager.Date returned invalid holiday data');
     }
 
-    const holidays = (data as NagerHoliday[])
-      .filter((holiday) => holiday.global || holiday.counties === null)
-      .map(({ date, localName, name }) => ({ date, localName, name }));
-    this.publicHolidaysCache.set(cacheKey, holidays);
+    const holidays = data as NagerHoliday[];
+    this.nagerHolidaysCache.set(cacheKey, holidays);
     return holidays;
   }
 

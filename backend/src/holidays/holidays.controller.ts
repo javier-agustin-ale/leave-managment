@@ -9,6 +9,7 @@ import { Role } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { HolidayCountryQueryDto } from './dto/holiday-country-query.dto.js';
 import { HolidayYearQueryDto } from './dto/holiday-year-query.dto.js';
 import { UpdateCompanySettingsDto } from './dto/update-company-settings.dto.js';
 import { HolidaysService } from './holidays.service.js';
@@ -28,24 +29,32 @@ export class HolidaysController {
     return this.holidaysService.getAvailableCountries();
   }
 
+  @Get('regions')
+  @Roles(Role.ADMINISTRATOR)
+  @ApiOperation({ summary: 'List regions with public holidays' })
+  @ApiOkResponse({ description: 'Available company regions for a country' })
+  getAvailableRegions(@Query() query: HolidayCountryQueryDto) {
+    return this.holidaysService.getAvailableRegions(query.countryCode);
+  }
+
   @Get('settings')
-  @ApiOperation({ summary: 'Get the company holiday country' })
-  @ApiOkResponse({ description: 'Current company country settings' })
+  @ApiOperation({ summary: 'Get the company holiday country and region' })
+  @ApiOkResponse({ description: 'Current company holiday settings' })
   getSettings() {
     return this.holidaysService.getSettings();
   }
 
   @Patch('settings')
   @Roles(Role.ADMINISTRATOR)
-  @ApiOperation({ summary: 'Update the company holiday country' })
-  @ApiOkResponse({ description: 'Updated company country settings' })
+  @ApiOperation({ summary: 'Update the company holiday country and region' })
+  @ApiOkResponse({ description: 'Updated company holiday settings' })
   updateSettings(@Body() dto: UpdateCompanySettingsDto) {
     return this.holidaysService.updateSettings(dto);
   }
 
   @Get()
   @ApiOperation({ summary: 'List public holidays for a year' })
-  @ApiOkResponse({ description: 'Public holidays in the configured country' })
+  @ApiOkResponse({ description: 'Public holidays in the configured region' })
   getPublicHolidays(@Query() query: HolidayYearQueryDto) {
     return this.holidaysService.getPublicHolidays(
       query.year ?? new Date().getUTCFullYear(),

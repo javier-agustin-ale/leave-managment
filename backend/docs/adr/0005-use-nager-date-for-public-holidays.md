@@ -6,11 +6,11 @@
 
 ## Context
 
-Company leave requests must exclude national public holidays from working-day calculations, and administrators need to configure the company's country.
+Company leave requests must exclude national and, where available, regional public holidays from working-day calculations. Administrators need to configure the company's country and region.
 
 ## Decision
 
-Persist one company country in a singleton `CompanySettings` record and retrieve country and national holiday data from the Nager.Date v3 API. Cache country and country-year holiday responses in memory and use the configured country when calculating leave-request working days.
+Persist one company country and optional region in a singleton `CompanySettings` record. Retrieve country, region, and holiday data from the Nager.Date v3 API, offering named German states and deriving other region codes from returned holidays where available. Cache API and country-region-year holiday responses in memory, and use the configured location when calculating leave-request working days.
 
 ## Alternatives Considered
 
@@ -19,5 +19,5 @@ Persist one company country in a singleton `CompanySettings` record and retrieve
 
 ## Consequences
 
-- **Positive:** Administrators can select a supported country, and leave-day calculations exclude its national holidays.
+- **Positive:** Administrators can select a supported country and (when available) region, and leave-day calculations exclude applicable national and regional holidays for all employees.
 - **Negative / Trade-offs:** Nager.Date availability is required for uncached lookups, and in-memory caches are local to each backend process.

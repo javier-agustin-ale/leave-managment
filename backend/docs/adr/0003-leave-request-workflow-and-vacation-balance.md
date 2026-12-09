@@ -10,7 +10,7 @@ The leave-management backend needs consistent rules for calculating vacation ava
 
 ## Decision
 
-- Count working days inclusively using UTC calendar dates, excluding Saturdays, Sundays, and the company's national public holidays.
+- Count working days inclusively using UTC calendar dates, excluding Saturdays, Sundays, and the company's national and selected-region public holidays.
 - Reject requests whose end precedes their start, contain no working days, or overlap another pending or approved request from the same user.
 - Calculate annual vacation balance from requests whose start date falls within the current UTC calendar year. Approved vacation days count as used; pending vacation days are reserved. Available days equal the allowance minus both totals.
 - Let employees create and view their own requests and cancel only their own pending requests.

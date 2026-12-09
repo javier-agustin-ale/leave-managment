@@ -16,6 +16,7 @@ async function seed() {
       id: 'default',
       countryCode: 'DE',
       countryName: 'Germany',
+      regionCode: null,
     },
   });
 

@@ -30,6 +30,7 @@ model CompanySettings {
   id          String   @id @default("default")
   countryCode String   @default("DE")
   countryName String   @default("Germany")
+  regionCode  String?
   updatedAt   DateTime @updatedAt
 }
 
