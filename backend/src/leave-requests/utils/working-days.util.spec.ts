@@ -43,4 +43,24 @@ describe('calculateWorkingDays', () => {
       ),
     ).toBe(0);
   });
+
+  it('excludes public holidays on weekdays', () => {
+    expect(
+      calculateWorkingDays(
+        new Date('2026-03-09T00:00:00.000Z'),
+        new Date('2026-03-11T00:00:00.000Z'),
+        new Set(['2026-03-10']),
+      ),
+    ).toBe(2);
+  });
+
+  it('does not double-subtract public holidays on weekends', () => {
+    expect(
+      calculateWorkingDays(
+        new Date('2026-03-06T00:00:00.000Z'),
+        new Date('2026-03-09T00:00:00.000Z'),
+        new Set(['2026-03-07', '2026-03-09']),
+      ),
+    ).toBe(1);
+  });
 });

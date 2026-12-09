@@ -3,6 +3,7 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 export function calculateWorkingDays(
   startDate: string,
   endDate: string,
+  holidayDates: Set<string> = new Set(),
 ): number {
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
@@ -26,7 +27,8 @@ export function calculateWorkingDays(
   let workingDays = 0;
   for (let day = start; day <= end; day += MILLISECONDS_PER_DAY) {
     const weekday = new Date(day).getUTCDay();
-    if (weekday !== 0 && weekday !== 6) {
+    const date = new Date(day).toISOString().slice(0, 10);
+    if (weekday !== 0 && weekday !== 6 && !holidayDates.has(date)) {
       workingDays += 1;
     }
   }

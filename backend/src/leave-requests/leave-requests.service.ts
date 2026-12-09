@@ -8,6 +8,7 @@ import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { calculateWorkingDays } from './utils/working-days.util.js';
+import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface UserVacationBalance {
@@ -19,7 +20,10 @@ export interface UserVacationBalance {
 
 @Injectable()
 export class LeaveRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly holidaysService: HolidaysService,
+  ) {}
 
   async getUserBalance(userId: string): Promise<UserVacationBalance> {
     const currentYear = new Date().getUTCFullYear();
@@ -80,7 +84,17 @@ export class LeaveRequestsService {
       throw new BadRequestException('endDate must be on or after startDate');
     }
 
-    const workingDays = calculateWorkingDays(startDate, endDate);
+    const holidayDates = new Set<string>();
+    const firstYear = startDate.getUTCFullYear();
+    const lastYear = endDate.getUTCFullYear();
+    for (let year = firstYear; year <= lastYear; year += 1) {
+      const holidays = await this.holidaysService.getPublicHolidays(year);
+      for (const holiday of holidays) {
+        holidayDates.add(holiday.date);
+      }
+    }
+
+    const workingDays = calculateWorkingDays(startDate, endDate, holidayDates);
     if (workingDays <= 0) {
       throw new BadRequestException(
         'Leave request must include at least one working day',

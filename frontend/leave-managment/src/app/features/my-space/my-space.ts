@@ -1,12 +1,23 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, HostListener, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  HostListener,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormField, form, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import {
   CreateLeaveRequestPayload,
   LeaveRequestsService,
 } from '../../core/services/leave-requests.service';
+import {
+  HolidaysService,
+  PublicHoliday,
+} from '../../core/services/holidays.service';
 import {
   LeaveRequest,
   LeaveStatus,
@@ -36,6 +47,9 @@ const EMPTY_DRAFT: LeaveRequestDraft = {
 })
 export class MySpace {
   private readonly leaveRequestsService = inject(LeaveRequestsService);
+  private readonly holidaysService = inject(HolidaysService);
+  private readonly loadingHolidayYears = new Set<number>();
+  private readonly holidayRetryToken = signal(0);
 
   protected readonly balance = signal<VacationBalance | null>(null);
   protected readonly requests = signal<LeaveRequest[]>([]);
@@ -49,6 +63,10 @@ export class MySpace {
   protected readonly successMessage = signal<string | null>(null);
   protected readonly cancellingRequestId = signal<string | null>(null);
   protected readonly confirmingRequestId = signal<string | null>(null);
+  protected readonly holidayDates = signal<Set<string>>(new Set());
+  protected readonly loadedHolidayYears = signal<Set<number>>(new Set());
+  protected readonly isLoadingHolidays = signal(false);
+  protected readonly holidayError = signal<string | null>(null);
   protected readonly requestDraft = signal<LeaveRequestDraft>({
     ...EMPTY_DRAFT,
   });
@@ -65,12 +83,29 @@ export class MySpace {
   );
   protected readonly previewWorkingDays = computed(() => {
     const { startDate, endDate } = this.requestDraft();
-    return calculateWorkingDays(startDate, endDate);
+    return calculateWorkingDays(startDate, endDate, this.holidayDates());
   });
   protected readonly hasValidDateRange = computed(() => {
     const { startDate, endDate } = this.requestDraft();
     return Boolean(startDate && endDate && endDate >= startDate);
   });
+  protected readonly publicHolidayCount = computed(() => {
+    const { startDate, endDate } = this.requestDraft();
+    if (!this.hasValidDateRange()) {
+      return 0;
+    }
+
+    return [...this.holidayDates()].filter((date) => {
+      if (date < startDate || date > endDate) {
+        return false;
+      }
+      const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+      return weekday !== 0 && weekday !== 6;
+    }).length;
+  });
+  protected readonly requestHolidayDataReady = computed(() =>
+    this.requestHolidayYears().every((year) => this.loadedHolidayYears().has(year)),
+  );
   protected readonly exceedsBalance = computed(() => {
     const draft = this.requestDraft();
     const available = this.balance()?.available;
@@ -87,6 +122,7 @@ export class MySpace {
       return (
         this.requestForm().valid() &&
         this.hasValidDateRange() &&
+        this.requestHolidayDataReady() &&
         this.previewWorkingDays() > 0 &&
         !this.exceedsBalance() &&
         (draft.type !== 'VACATION' || this.balance() !== null) &&
@@ -94,6 +130,17 @@ export class MySpace {
       );
     },
   );
+
+  private readonly requestHolidayEffect = effect(() => {
+    if (!this.isRequestModalOpen()) {
+      return;
+    }
+
+    this.holidayRetryToken();
+    for (const year of this.requestHolidayYears()) {
+      this.loadHolidayYear(year);
+    }
+  });
 
   constructor() {
     this.refreshData();
@@ -186,6 +233,11 @@ export class MySpace {
     this.successMessage.set(null);
   }
 
+  protected retryPublicHolidays(): void {
+    this.holidayError.set(null);
+    this.holidayRetryToken.update((token) => token + 1);
+  }
+
   protected dismissCancellationConfirmation(): void {
     this.confirmingRequestId.set(null);
   }
@@ -246,6 +298,52 @@ export class MySpace {
         next: (balance) => this.balance.set(balance),
         error: (error: unknown) => {
           this.balanceError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  private requestHolidayYears(): number[] {
+    const draft = this.requestDraft();
+    const years = [draft.startDate, draft.endDate]
+      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+      .map((date) => Number(date.slice(0, 4)))
+      .filter((year) => year >= 1 && year <= 9999);
+
+    return years.length > 0
+      ? [...new Set(years)]
+      : [new Date().getUTCFullYear()];
+  }
+
+  private loadHolidayYear(year: number): void {
+    if (
+      this.loadedHolidayYears().has(year) ||
+      this.loadingHolidayYears.has(year)
+    ) {
+      return;
+    }
+
+    this.loadingHolidayYears.add(year);
+    this.isLoadingHolidays.set(true);
+    this.holidayError.set(null);
+    this.holidaysService
+      .getPublicHolidays(year)
+      .pipe(
+        finalize(() => {
+          this.loadingHolidayYears.delete(year);
+          this.isLoadingHolidays.set(this.loadingHolidayYears.size > 0);
+        }),
+      )
+      .subscribe({
+        next: (holidays: PublicHoliday[]) => {
+          const nextDates = new Set(this.holidayDates());
+          for (const holiday of holidays) {
+            nextDates.add(holiday.date);
+          }
+          this.holidayDates.set(nextDates);
+          this.loadedHolidayYears.update((years) => new Set(years).add(year));
+        },
+        error: (error: unknown) => {
+          this.holidayError.set(this.getErrorMessage(error));
         },
       });
   }

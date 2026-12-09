@@ -1,0 +1,271 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+} from '@nestjs/common';
+import type { CompanySettings } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+export interface AvailableCountry {
+  countryCode: string;
+  name: string;
+}
+
+export interface AvailableRegion {
+  regionCode: string;
+  name: string;
+}
+
+export interface PublicHoliday {
+  date: string;
+  localName: string;
+  name: string;
+}
+
+interface NagerHoliday {
+  date: string;
+  name: string;
+  localName?: string;
+  countryCode: string;
+  nationalHoliday?: boolean;
+  subdivisionCodes?: string[] | null;
+  holidayTypes: string[];
+}
+
+interface NagerCountry {
+  countryCode: string;
+  name: string;
+}
+
+const API_BASE_URL = 'https://nagerholidays.com/api/v4';
+const SETTINGS_ID = 'default';
+const GERMAN_STATES: AvailableRegion[] = [
+  { regionCode: 'DE-BW', name: 'Baden-Württemberg' },
+  { regionCode: 'DE-BY', name: 'Bavaria' },
+  { regionCode: 'DE-BE', name: 'Berlin' },
+  { regionCode: 'DE-BB', name: 'Brandenburg' },
+  { regionCode: 'DE-HB', name: 'Bremen' },
+  { regionCode: 'DE-HH', name: 'Hamburg' },
+  { regionCode: 'DE-HE', name: 'Hesse' },
+  { regionCode: 'DE-MV', name: 'Mecklenburg-Vorpommern' },
+  { regionCode: 'DE-NI', name: 'Lower Saxony' },
+  { regionCode: 'DE-NW', name: 'North Rhine-Westphalia' },
+  { regionCode: 'DE-RP', name: 'Rhineland-Palatinate' },
+  { regionCode: 'DE-SL', name: 'Saarland' },
+  { regionCode: 'DE-SN', name: 'Saxony' },
+  { regionCode: 'DE-ST', name: 'Saxony-Anhalt' },
+  { regionCode: 'DE-SH', name: 'Schleswig-Holstein' },
+  { regionCode: 'DE-TH', name: 'Thuringia' },
+];
+
+@Injectable()
+export class HolidaysService {
+  private availableCountriesCache: AvailableCountry[] | undefined;
+  private readonly availableRegionsCache = new Map<string, AvailableRegion[]>();
+  private readonly nagerHolidaysCache = new Map<string, NagerHoliday[]>();
+  private readonly publicHolidaysCache = new Map<string, PublicHoliday[]>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getAvailableCountries(): Promise<AvailableCountry[]> {
+    if (this.availableCountriesCache) {
+      return this.availableCountriesCache;
+    }
+
+    const data = await this.fetchJson(`${API_BASE_URL}/Countries/Available`);
+    if (
+      !Array.isArray(data) ||
+      !data.every(
+        (country) =>
+          this.isRecord(country) &&
+          typeof country.countryCode === 'string' &&
+          typeof country.name === 'string',
+      )
+    ) {
+      throw new BadGatewayException('Nager.Date returned invalid country data');
+    }
+
+    this.availableCountriesCache = (data as NagerCountry[]).map((country) => ({
+      countryCode: country.countryCode,
+      name: country.name,
+    }));
+    return this.availableCountriesCache;
+  }
+
+  async getAvailableRegions(countryCode: string): Promise<AvailableRegion[]> {
+    const cachedRegions = this.availableRegionsCache.get(countryCode);
+    if (cachedRegions) {
+      return cachedRegions;
+    }
+
+    if (countryCode === 'DE') {
+      this.availableRegionsCache.set(countryCode, GERMAN_STATES);
+      return GERMAN_STATES;
+    }
+
+    const year = new Date().getUTCFullYear();
+    const holidays = await this.getNagerHolidays(year, countryCode);
+    const regionCodes = new Set<string>();
+    for (const holiday of holidays) {
+      for (const regionCode of holiday.subdivisionCodes ?? []) {
+        regionCodes.add(regionCode);
+      }
+    }
+
+    const regions = [...regionCodes]
+      .sort()
+      .map((regionCode) => ({ regionCode, name: regionCode }));
+    this.availableRegionsCache.set(countryCode, regions);
+    return regions;
+  }
+
+  getSettings(): Promise<CompanySettings> {
+    return this.prisma.companySettings.upsert({
+      where: { id: SETTINGS_ID },
+      update: {},
+      create: {
+        id: SETTINGS_ID,
+        countryCode: 'DE',
+        countryName: 'Germany',
+        regionCode: null,
+      },
+    });
+  }
+
+  updateSettings(dto: {
+    countryCode: string;
+    countryName: string;
+    regionCode?: string | null;
+  }): Promise<CompanySettings> {
+    if (dto.regionCode && !dto.regionCode.startsWith(`${dto.countryCode}-`)) {
+      throw new BadRequestException(
+        'The selected region does not belong to the selected country',
+      );
+    }
+
+    return this.prisma.companySettings.upsert({
+      where: { id: SETTINGS_ID },
+      update: {
+        countryCode: dto.countryCode,
+        countryName: dto.countryName,
+        regionCode: dto.regionCode ?? null,
+      },
+      create: {
+        id: SETTINGS_ID,
+        countryCode: dto.countryCode,
+        countryName: dto.countryName,
+        regionCode: dto.regionCode ?? null,
+      },
+    });
+  }
+
+  async getPublicHolidays(
+    year: number,
+    countryCode?: string,
+    regionCode?: string,
+  ): Promise<PublicHoliday[]> {
+    let selectedCountryCode = countryCode;
+    let selectedRegionCode = regionCode;
+    if (selectedCountryCode === undefined) {
+      const settings = await this.getSettings();
+      selectedCountryCode = settings.countryCode;
+      selectedRegionCode ??= settings.regionCode ?? undefined;
+    }
+
+    const cacheKey = `${selectedCountryCode}-${selectedRegionCode ?? 'national'}-${year}`;
+    const cachedHolidays = this.publicHolidaysCache.get(cacheKey);
+    if (cachedHolidays) {
+      return cachedHolidays;
+    }
+
+    const nagerHolidays = await this.getNagerHolidays(
+      year,
+      selectedCountryCode,
+    );
+    const holidays = nagerHolidays
+      .filter(
+        (holiday) =>
+          holiday.nationalHoliday === true ||
+          holiday.subdivisionCodes === null ||
+          (selectedRegionCode !== undefined &&
+            holiday.subdivisionCodes?.includes(selectedRegionCode)),
+      )
+      .map(({ date, localName, name }) => ({
+        date,
+        localName: localName || name,
+        name,
+      }));
+    this.publicHolidaysCache.set(cacheKey, holidays);
+    return holidays;
+  }
+
+  private async getNagerHolidays(
+    year: number,
+    countryCode: string,
+  ): Promise<NagerHoliday[]> {
+    const cacheKey = `${countryCode}-${year}`;
+    const cachedHolidays = this.nagerHolidaysCache.get(cacheKey);
+    if (cachedHolidays) {
+      return cachedHolidays;
+    }
+
+    const data = await this.fetchJson(
+      `${API_BASE_URL}/Holidays/${encodeURIComponent(countryCode)}/${year}`,
+    );
+    if (
+      !Array.isArray(data) ||
+      !data.every((holiday) => this.isNagerHoliday(holiday))
+    ) {
+      throw new BadGatewayException('Nager.Date returned invalid holiday data');
+    }
+
+    const holidays = data as NagerHoliday[];
+    this.nagerHolidaysCache.set(cacheKey, holidays);
+    return holidays;
+  }
+
+  private async fetchJson(url: string): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await fetch(url);
+    } catch {
+      throw new BadGatewayException('Unable to reach the Nager.Date API');
+    }
+
+    if (!response.ok) {
+      throw new BadGatewayException(
+        `Nager.Date API returned HTTP ${response.status}`,
+      );
+    }
+
+    try {
+      return (await response.json()) as unknown;
+    } catch {
+      throw new BadGatewayException('Nager.Date returned invalid JSON');
+    }
+  }
+
+  private isNagerHoliday(value: unknown): value is NagerHoliday {
+    return (
+      this.isRecord(value) &&
+      typeof value.date === 'string' &&
+      typeof value.name === 'string' &&
+      typeof value.countryCode === 'string' &&
+      (value.nationalHoliday === undefined ||
+        typeof value.nationalHoliday === 'boolean') &&
+      Array.isArray(value.holidayTypes) &&
+      value.holidayTypes.every(
+        (holidayType) => typeof holidayType === 'string',
+      ) &&
+      (value.localName === undefined || typeof value.localName === 'string') &&
+      (value.subdivisionCodes === undefined ||
+        value.subdivisionCodes === null ||
+        (Array.isArray(value.subdivisionCodes) &&
+          value.subdivisionCodes.every((code) => typeof code === 'string')))
+    );
+  }
+
+  private isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+  }
+}

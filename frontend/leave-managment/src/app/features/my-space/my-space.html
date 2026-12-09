@@ -374,12 +374,55 @@
           </div>
         </div>
 
+        @if (!hasValidDateRange() && isLoadingHolidays()) {
+          <p class="text-xs text-slate-500" role="status" aria-live="polite">
+            Loading public holidays for your request…
+          </p>
+        }
+        @if (!hasValidDateRange() && holidayError(); as message) {
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            role="alert"
+          >
+            <p>{{ message }}</p>
+            <button
+              type="button"
+              class="font-semibold underline underline-offset-2"
+              (click)="retryPublicHolidays()"
+            >
+              Retry
+            </button>
+          </div>
+        }
+
         @if (requestDraft().startDate && requestDraft().endDate && !hasValidDateRange()) {
           <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
             End date must be on or after the start date.
           </div>
         } @else if (hasValidDateRange()) {
-          @if (exceedsBalance()) {
+          @if (holidayError(); as message) {
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              role="alert"
+            >
+              <p>{{ message }}</p>
+              <button
+                type="button"
+                class="font-semibold underline underline-offset-2"
+                (click)="retryPublicHolidays()"
+              >
+                Retry
+              </button>
+            </div>
+          } @else if (!requestHolidayDataReady() || isLoadingHolidays()) {
+            <div
+              class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600"
+              role="status"
+              aria-live="polite"
+            >
+              Loading public holidays for your request…
+            </div>
+          } @else if (exceedsBalance()) {
             <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800" role="alert">
               Exceeds your available balance of {{ balance()?.available }} days.
             </div>
@@ -393,7 +436,22 @@
             </div>
           } @else {
             <div class="rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-900" role="status" aria-live="polite">
-              This request covers <strong>{{ previewWorkingDays() }} working {{ previewWorkingDays() === 1 ? 'day' : 'days' }}</strong> (weekends excluded).
+              @if (publicHolidayCount() > 0) {
+                This request covers
+                <strong>
+                  {{ previewWorkingDays() }} working
+                  {{ previewWorkingDays() === 1 ? 'day' : 'days' }}
+                </strong>
+                (weekends and {{ publicHolidayCount() }} public
+                {{ publicHolidayCount() === 1 ? 'holiday' : 'holidays' }} excluded).
+              } @else {
+                This request covers
+                <strong>
+                  {{ previewWorkingDays() }} working
+                  {{ previewWorkingDays() === 1 ? 'day' : 'days' }}
+                </strong>
+                (weekends excluded).
+              }
             </div>
           }
         }

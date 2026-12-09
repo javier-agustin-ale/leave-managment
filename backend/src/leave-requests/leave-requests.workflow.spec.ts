@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { LeaveRequestsService } from './leave-requests.service.js';
+import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 describe('LeaveRequestsService workflows', () => {
@@ -16,10 +17,12 @@ describe('LeaveRequestsService workflows', () => {
   const findUniqueRequest = vi.fn();
   const create = vi.fn();
   const update = vi.fn();
+  const getPublicHolidays = vi.fn();
   let service: LeaveRequestsService;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getPublicHolidays.mockResolvedValue([]);
     service = new LeaveRequestsService({
       user: { findUnique: findUniqueUser },
       leaveRequest: {
@@ -29,7 +32,9 @@ describe('LeaveRequestsService workflows', () => {
         create,
         update,
       },
-    } as unknown as PrismaService);
+    } as unknown as PrismaService, {
+      getPublicHolidays,
+    } as unknown as HolidaysService);
   });
 
   it('creates a vacation request with calculated working days', async () => {
@@ -40,6 +45,9 @@ describe('LeaveRequestsService workflows', () => {
       reason: 'Travel',
     };
     const request = { id: 'request-id', workingDays: 3 };
+    getPublicHolidays.mockResolvedValue([
+      { date: '2026-03-10', localName: 'Holiday', name: 'Holiday' },
+    ]);
     findFirst.mockResolvedValue(null);
     findUniqueUser.mockResolvedValue({
       annualVacationAllowance: 20,
@@ -66,7 +74,7 @@ describe('LeaveRequestsService workflows', () => {
         type: LeaveType.VACATION,
         startDate: new Date('2026-03-09T00:00:00.000Z'),
         endDate: new Date('2026-03-11T00:00:00.000Z'),
-        workingDays: 3,
+        workingDays: 2,
         reason: 'Travel',
       },
     });

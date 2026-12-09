@@ -12,4 +12,11 @@ describe('calculateWorkingDays', () => {
     expect(calculateWorkingDays('2026-12-18', '2026-12-14')).toBe(0);
     expect(calculateWorkingDays('2026-12-19', '2026-12-20')).toBe(0);
   });
+
+  it('excludes public holidays on weekdays but does not double-subtract weekends', () => {
+    expect(calculateWorkingDays('2026-12-14', '2026-12-18', new Set(['2026-12-16']))).toBe(4);
+    expect(
+      calculateWorkingDays('2026-12-18', '2026-12-21', new Set(['2026-12-19', '2026-12-21'])),
+    ).toBe(1);
+  });
 });

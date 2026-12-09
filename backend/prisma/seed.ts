@@ -9,6 +9,17 @@ async function seed() {
   const leaderPassword = await hash('Leader123!', saltRounds);
   const employeePassword = await hash('Employee123!', saltRounds);
 
+  await prisma.companySettings.upsert({
+    where: { id: 'default' },
+    update: {},
+    create: {
+      id: 'default',
+      countryCode: 'DE',
+      countryName: 'Germany',
+      regionCode: null,
+    },
+  });
+
   await prisma.user.upsert({
     where: { email: 'admin@company.com' },
     update: {

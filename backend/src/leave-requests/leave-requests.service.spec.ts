@@ -1,17 +1,22 @@
 import { NotFoundException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LeaveRequestsService } from './leave-requests.service.js';
+import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 describe('LeaveRequestsService', () => {
   const findUnique = vi.fn();
+  const getPublicHolidays = vi.fn();
   let service: LeaveRequestsService;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getPublicHolidays.mockResolvedValue([]);
     service = new LeaveRequestsService({
       user: { findUnique },
-    } as unknown as PrismaService);
+    } as unknown as PrismaService, {
+      getPublicHolidays,
+    } as unknown as HolidaysService);
   });
 
   afterEach(() => {
