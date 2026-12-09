@@ -8,6 +8,13 @@ import {
   User,
   UserAvailability,
 } from '../../../core/models/models';
+import {
+  CompanySettings,
+  CountryOption,
+  HolidaysService,
+  PublicHoliday,
+  RegionOption,
+} from '../../../core/services/holidays.service';
 import { CompanyAvailabilityParams, UsersService } from '../../../core/services/users.service';
 
 type StatusFilter = AvailabilityStatus | 'ALL';
@@ -19,6 +26,8 @@ interface CalendarDay {
   isoWeek: number;
   isWeekend: boolean;
   isToday: boolean;
+  holiday: PublicHoliday | null;
+  isPublicHoliday: boolean;
 }
 
 interface CalendarWeek {
@@ -100,7 +109,9 @@ function formatLeaveDateRange(startDate: string, endDate: string): string {
 })
 export class AdminAvailability {
   private readonly usersService = inject(UsersService);
+  private readonly holidaysService = inject(HolidaysService);
   private readonly refreshToken = signal(0);
+  private readonly holidayRefreshToken = signal(0);
 
   protected readonly selectedMonth = signal(currentMonthValue());
   protected readonly searchTerm = signal('');
@@ -112,7 +123,39 @@ export class AdminAvailability {
   protected readonly teamLeaders = signal<TeamLeaderSummary[]>([]);
   protected readonly isTeamLeadersLoading = signal(true);
   protected readonly teamLeadersError = signal<string | null>(null);
+  protected readonly publicHolidays = signal<PublicHoliday[]>([]);
+  protected readonly isHolidayLoading = signal(true);
+  protected readonly holidayError = signal<string | null>(null);
+  protected readonly companySettings = signal<CompanySettings | null>(null);
+  protected readonly isSettingsLoading = signal(true);
+  protected readonly settingsLoadError = signal<string | null>(null);
+  protected readonly isLocationSelectorOpen = signal(false);
+  protected readonly countryOptions = signal<CountryOption[]>([]);
+  protected readonly isCountriesLoading = signal(false);
+  protected readonly countriesError = signal<string | null>(null);
+  protected readonly regionOptions = signal<RegionOption[]>([]);
+  protected readonly isRegionsLoading = signal(false);
+  protected readonly regionsError = signal<string | null>(null);
+  protected readonly countrySearchTerm = signal('');
+  protected readonly draftCountryCode = signal('');
+  protected readonly draftRegionCode = signal('');
+  protected readonly isSavingSettings = signal(false);
+  protected readonly settingsSaveError = signal<string | null>(null);
+  protected readonly settingsSuccessMessage = signal<string | null>(null);
 
+  protected readonly selectedYear = computed(() => parseMonth(this.selectedMonth()).year);
+  protected readonly filteredCountryOptions = computed(() => {
+    const searchTerm = this.countrySearchTerm().trim().toLocaleLowerCase();
+    return this.countryOptions().filter(
+      (country) =>
+        !searchTerm ||
+        country.name.toLocaleLowerCase().includes(searchTerm) ||
+        country.countryCode.toLocaleLowerCase().includes(searchTerm),
+    );
+  });
+  protected readonly holidayByDate = computed(
+    () => new Map(this.publicHolidays().map((holiday) => [holiday.date, holiday])),
+  );
   protected readonly monthLabel = computed(() => {
     const { year, monthIndex } = parseMonth(this.selectedMonth());
     return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(
@@ -136,13 +179,17 @@ export class AdminAvailability {
     return Array.from({ length: dayCount }, (_, index) => {
       const day = index + 1;
       const date = new Date(year, monthIndex, day);
+      const dateValue = toDateValue(year, monthIndex, day);
+      const holiday = this.holidayByDate().get(dateValue) ?? null;
       return {
-        date: toDateValue(year, monthIndex, day),
+        date: dateValue,
         dayNumber: String(day).padStart(2, '0'),
         weekday: new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(date),
         isoWeek: isoWeekNumber(year, monthIndex, day),
         isWeekend: date.getDay() === 0 || date.getDay() === 6,
         isToday: toDateValue(year, monthIndex, day) === todayValue,
+        holiday,
+        isPublicHoliday: holiday !== null,
       };
     });
   });
@@ -257,8 +304,29 @@ export class AdminAvailability {
     onCleanup(() => subscription.unsubscribe());
   });
 
+  private readonly holidaysEffect = effect((onCleanup) => {
+    const year = this.selectedYear();
+    this.holidayRefreshToken();
+    this.isHolidayLoading.set(true);
+    this.holidayError.set(null);
+    this.publicHolidays.set([]);
+
+    const subscription = this.holidaysService
+      .getPublicHolidays(year)
+      .pipe(finalize(() => this.isHolidayLoading.set(false)))
+      .subscribe({
+        next: (holidays) => this.publicHolidays.set(holidays),
+        error: (error: unknown) => {
+          this.holidayError.set(this.getErrorMessage(error));
+        },
+      });
+
+    onCleanup(() => subscription.unsubscribe());
+  });
+
   constructor() {
     this.loadTeamLeaders();
+    this.loadCompanySettings();
   }
 
   protected changeMonth(offset: number): void {
@@ -304,6 +372,112 @@ export class AdminAvailability {
 
   protected refreshTeamLeaders(): void {
     this.loadTeamLeaders();
+  }
+
+  protected refreshPublicHolidays(): void {
+    this.holidayRefreshToken.update((token) => token + 1);
+  }
+
+  protected retryCompanySettings(): void {
+    this.loadCompanySettings();
+  }
+
+  protected openLocationSelector(): void {
+    const settings = this.companySettings();
+    if (!settings || this.isSettingsLoading()) {
+      return;
+    }
+
+    this.draftCountryCode.set(settings.countryCode);
+    this.draftRegionCode.set(settings.regionCode ?? '');
+    this.countrySearchTerm.set('');
+    this.settingsSaveError.set(null);
+    this.countriesError.set(null);
+    this.settingsSuccessMessage.set(null);
+    this.isLocationSelectorOpen.set(true);
+    this.loadCountryOptions();
+    this.loadRegionOptions(settings.countryCode);
+  }
+
+  protected closeLocationSelector(): void {
+    if (!this.isSavingSettings()) {
+      this.isLocationSelectorOpen.set(false);
+      this.settingsSaveError.set(null);
+    }
+  }
+
+  protected setCountrySearchTerm(event: Event): void {
+    const input = event.target;
+    if (input instanceof HTMLInputElement) {
+      this.countrySearchTerm.set(input.value);
+    }
+  }
+
+  protected setDraftCountry(event: Event): void {
+    const select = event.target;
+    if (select instanceof HTMLSelectElement) {
+      this.draftCountryCode.set(select.value);
+      this.draftRegionCode.set('');
+      this.regionsError.set(null);
+      this.loadRegionOptions(select.value);
+    }
+  }
+
+  protected setDraftRegion(event: Event): void {
+    const select = event.target;
+    if (select instanceof HTMLSelectElement) {
+      this.draftRegionCode.set(select.value);
+    }
+  }
+
+  protected saveCompanyLocation(): void {
+    const country = this.countryOptions().find(
+      (option) => option.countryCode === this.draftCountryCode(),
+    );
+    if (
+      !country ||
+      this.isSavingSettings() ||
+      this.isCountriesLoading() ||
+      this.isRegionsLoading()
+    ) {
+      return;
+    }
+
+    this.settingsSaveError.set(null);
+    this.isSavingSettings.set(true);
+    this.holidaysService
+      .updateSettings({
+        countryCode: country.countryCode,
+        countryName: country.name,
+        regionCode: this.draftRegionCode() || null,
+      })
+      .pipe(finalize(() => this.isSavingSettings.set(false)))
+      .subscribe({
+        next: (settings) => {
+          this.companySettings.set(settings);
+          this.isLocationSelectorOpen.set(false);
+          this.settingsSuccessMessage.set('Company holiday location updated.');
+          this.loadRegionOptions(settings.countryCode);
+          this.refreshPublicHolidays();
+        },
+        error: (error: unknown) => {
+          this.settingsSaveError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  protected dismissSettingsSuccessMessage(): void {
+    this.settingsSuccessMessage.set(null);
+  }
+
+  protected activeRegionName(): string | null {
+    const regionCode = this.companySettings()?.regionCode;
+    if (!regionCode) {
+      return null;
+    }
+    return (
+      this.regionOptions().find((region) => region.regionCode === regionCode)?.name ?? regionCode
+    );
   }
 
   protected roleLabel(role: User['role']): string {
@@ -356,6 +530,12 @@ export class AdminAvailability {
   }
 
   protected dayCellClass(day: CalendarDay): string {
+    if (day.isPublicHoliday && day.isToday) {
+      return 'border-x border-amber-300 bg-amber-100/80 ring-1 ring-inset ring-indigo-200';
+    }
+    if (day.isPublicHoliday) {
+      return 'border-x border-amber-200 bg-amber-100/80';
+    }
     if (day.isToday) {
       return 'border-x border-indigo-200 bg-indigo-100/80';
     }
@@ -363,6 +543,65 @@ export class AdminAvailability {
       return 'bg-slate-200/80';
     }
     return 'bg-white';
+  }
+
+  protected dayHeaderClass(day: CalendarDay): string {
+    const base = 'border-b border-r px-1 py-2 text-center';
+    if (day.isPublicHoliday) {
+      return `${base} border-amber-300 bg-amber-100 text-amber-950 ${
+        day.isToday ? 'ring-2 ring-inset ring-indigo-300' : ''
+      }`;
+    }
+    if (day.isToday) {
+      return `${base} border-slate-600 bg-indigo-600 text-white ring-2 ring-inset ring-indigo-300`;
+    }
+    return `${base} border-slate-600 bg-slate-700 text-white`;
+  }
+
+  private loadCompanySettings(): void {
+    this.isSettingsLoading.set(true);
+    this.settingsLoadError.set(null);
+    this.holidaysService
+      .getSettings()
+      .pipe(finalize(() => this.isSettingsLoading.set(false)))
+      .subscribe({
+        next: (settings) => {
+          this.companySettings.set(settings);
+          this.loadRegionOptions(settings.countryCode);
+        },
+        error: (error: unknown) => {
+          this.settingsLoadError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  private loadCountryOptions(): void {
+    this.isCountriesLoading.set(true);
+    this.countriesError.set(null);
+    this.holidaysService
+      .getAvailableCountries()
+      .pipe(finalize(() => this.isCountriesLoading.set(false)))
+      .subscribe({
+        next: (countries) => this.countryOptions.set(countries),
+        error: (error: unknown) => {
+          this.countriesError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  private loadRegionOptions(countryCode: string): void {
+    this.isRegionsLoading.set(true);
+    this.regionsError.set(null);
+    this.holidaysService
+      .getAvailableRegions(countryCode)
+      .pipe(finalize(() => this.isRegionsLoading.set(false)))
+      .subscribe({
+        next: (regions) => this.regionOptions.set(regions),
+        error: (error: unknown) => {
+          this.regionOptions.set([]);
+          this.regionsError.set(this.getErrorMessage(error));
+        },
+      });
   }
 
   private loadTeamLeaders(): void {

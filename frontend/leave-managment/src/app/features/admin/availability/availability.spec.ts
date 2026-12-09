@@ -6,6 +6,8 @@ import { environment } from '../../../../environments/environment';
 import { User, UserAvailability } from '../../../core/models/models';
 import { AdminAvailability } from './availability';
 
+const holidaysEndpoint = `${environment.apiUrl}/holidays`;
+
 function monthBounds(date: Date): { startDate: string; endDate: string } {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -20,6 +22,24 @@ function summaryValues(summary: HTMLElement): string[] {
   return Array.from(summary.querySelectorAll('article')).map(
     (card) => card.querySelector('p.mt-3')?.textContent?.trim() ?? '',
   );
+}
+
+function flushInitialHolidayCalls(
+  controller: HttpTestingController,
+  holidays: unknown[] = [],
+): void {
+  controller.expectOne(`${holidaysEndpoint}/settings`).flush({
+    id: 'default',
+    countryCode: 'DE',
+    countryName: 'Germany',
+    regionCode: null,
+  });
+  controller.expectOne(`${holidaysEndpoint}/regions?countryCode=DE`).flush([]);
+  controller.expectOne(`${holidaysEndpoint}?year=${new Date().getFullYear()}`).flush(holidays);
+}
+
+function flushHolidayYear(controller: HttpTestingController, year: number): void {
+  controller.expectOne(`${holidaysEndpoint}?year=${year}`).flush([]);
 }
 
 function makeAvailability(
@@ -97,6 +117,7 @@ describe('AdminAvailability', () => {
       fixture.nativeElement.querySelector('[aria-label="Loading company availability"]'),
     ).not.toBeNull();
 
+    flushInitialHolidayCalls(httpTestingController);
     httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
     initialRequest.flush([
       makeAvailability('present-id', 'Jordan Present', 'PRESENT'),
@@ -122,6 +143,11 @@ describe('AdminAvailability', () => {
     );
     expect(monthRequest.request.params.get('startDate')).toBe(previousBounds.startDate);
     expect(monthRequest.request.params.get('endDate')).toBe(previousBounds.endDate);
+    if (
+      Number(previousBounds.startDate.slice(0, 4)) !== Number(currentMonth.startDate.slice(0, 4))
+    ) {
+      flushHolidayYear(httpTestingController, Number(previousBounds.startDate.slice(0, 4)));
+    }
     monthRequest.flush([]);
     fixture.detectChanges();
 
@@ -135,6 +161,11 @@ describe('AdminAvailability', () => {
     );
     expect(nextMonthRequest.request.params.get('startDate')).toBe(currentMonth.startDate);
     expect(nextMonthRequest.request.params.get('endDate')).toBe(currentMonth.endDate);
+    if (
+      Number(currentMonth.startDate.slice(0, 4)) !== Number(previousBounds.startDate.slice(0, 4))
+    ) {
+      flushHolidayYear(httpTestingController, Number(currentMonth.startDate.slice(0, 4)));
+    }
     nextMonthRequest.flush([]);
     fixture.detectChanges();
 
@@ -146,9 +177,19 @@ describe('AdminAvailability', () => {
     httpTestingController
       .expectOne((request) => request.url === `${endpoint}/availability`)
       .flush([]);
+    if (
+      Number(previousBounds.startDate.slice(0, 4)) !== Number(currentMonth.startDate.slice(0, 4))
+    ) {
+      flushHolidayYear(httpTestingController, Number(previousBounds.startDate.slice(0, 4)));
+    }
     fixture.detectChanges();
     todayButton.click();
     fixture.detectChanges();
+    if (
+      Number(previousBounds.startDate.slice(0, 4)) !== Number(currentMonth.startDate.slice(0, 4))
+    ) {
+      flushHolidayYear(httpTestingController, Number(currentMonth.startDate.slice(0, 4)));
+    }
     const todayRequest = httpTestingController.expectOne(
       (request) => request.url === `${endpoint}/availability`,
     );
@@ -204,6 +245,14 @@ describe('AdminAvailability', () => {
     const fixture = TestBed.createComponent(AdminAvailability);
     fixture.detectChanges();
     const now = new Date();
+    const holidayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    flushInitialHolidayCalls(httpTestingController, [
+      {
+        date: holidayDate,
+        localName: 'Holiday local name',
+        name: 'Public Holiday',
+      },
+    ]);
     httpTestingController
       .expectOne((request) => request.url === `${endpoint}/availability`)
       .flush([
@@ -232,6 +281,22 @@ describe('AdminAvailability', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="Calendar legend"]').textContent,
     ).toContain('Weekend');
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="Calendar legend"]').textContent,
+    ).toContain('Public Holiday');
+
+    const holidayHeader = fixture.nativeElement.querySelector(
+      `[role="columnheader"][aria-label*="${holidayDate}"]`,
+    ) as HTMLElement;
+    expect(holidayHeader.classList.contains('bg-amber-100')).toBe(true);
+    expect(holidayHeader.getAttribute('title')).toBe('Public Holiday · Holiday local name');
+    const holidayCells = fixture.nativeElement.querySelectorAll(
+      `[role="cell"][aria-label$="${holidayDate}"]`,
+    ) as NodeListOf<HTMLElement>;
+    expect(holidayCells.length).toBe(2);
+    expect(
+      Array.from(holidayCells).every((cell) => cell.classList.contains('bg-amber-100/80')),
+    ).toBe(true);
 
     const todayHeader = fixture.nativeElement.querySelector(
       `[aria-label$="${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}"]`,
@@ -257,6 +322,7 @@ describe('AdminAvailability', () => {
   it('shows an empty state when no employees match the active filters', () => {
     const fixture = TestBed.createComponent(AdminAvailability);
     fixture.detectChanges();
+    flushInitialHolidayCalls(httpTestingController);
     httpTestingController
       .expectOne((request) => request.url === `${endpoint}/availability`)
       .flush([]);
@@ -266,5 +332,87 @@ describe('AdminAvailability', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="No matching employees"]').textContent,
     ).toContain('No employees match these filters');
+  });
+
+  it('searches and saves the company country and region then refreshes holidays', () => {
+    const fixture = TestBed.createComponent(AdminAvailability);
+    fixture.detectChanges();
+    flushInitialHolidayCalls(httpTestingController);
+    httpTestingController
+      .expectOne((request) => request.url === `${endpoint}/availability`)
+      .flush([]);
+    httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
+    fixture.detectChanges();
+
+    const changeLocationButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Change Country & State'));
+    changeLocationButton?.click();
+    fixture.detectChanges();
+
+    httpTestingController.expectOne(`${holidaysEndpoint}/countries`).flush([
+      { countryCode: 'DE', name: 'Germany' },
+      { countryCode: 'US', name: 'United States' },
+    ]);
+    httpTestingController
+      .expectOne(`${holidaysEndpoint}/regions?countryCode=DE`)
+      .flush([{ regionCode: 'DE-BY', name: 'Bavaria' }]);
+    fixture.detectChanges();
+
+    const countrySearch = fixture.nativeElement.querySelector(
+      '#holiday-country-search',
+    ) as HTMLInputElement;
+    countrySearch.value = 'united';
+    countrySearch.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    const countrySelect = fixture.nativeElement.querySelector(
+      '#holiday-country',
+    ) as HTMLSelectElement;
+    countrySelect.value = 'US';
+    countrySelect.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    httpTestingController
+      .expectOne(`${holidaysEndpoint}/regions?countryCode=US`)
+      .flush([{ regionCode: 'US-CA', name: 'US-CA' }]);
+    fixture.detectChanges();
+
+    const regionSelect = fixture.nativeElement.querySelector(
+      '#holiday-region',
+    ) as HTMLSelectElement;
+    regionSelect.value = 'US-CA';
+    regionSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    const saveButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Save location'));
+    saveButton?.click();
+    fixture.detectChanges();
+
+    const updateRequest = httpTestingController.expectOne(`${holidaysEndpoint}/settings`);
+    expect(updateRequest.request.method).toBe('PATCH');
+    expect(updateRequest.request.body).toEqual({
+      countryCode: 'US',
+      countryName: 'United States',
+      regionCode: 'US-CA',
+    });
+    updateRequest.flush({
+      id: 'default',
+      countryCode: 'US',
+      countryName: 'United States',
+      regionCode: 'US-CA',
+    });
+    fixture.detectChanges();
+
+    httpTestingController
+      .expectOne(`${holidaysEndpoint}/regions?countryCode=US`)
+      .flush([{ regionCode: 'US-CA', name: 'US-CA' }]);
+    httpTestingController
+      .expectOne(`${holidaysEndpoint}?year=${new Date().getFullYear()}`)
+      .flush([]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Company holiday location updated.');
+    expect(fixture.nativeElement.textContent).toContain('United States (US)');
   });
 });
