@@ -22,9 +22,14 @@ export interface PublicHoliday {
   name: string;
 }
 
-interface NagerHoliday extends PublicHoliday {
-  global: boolean;
-  counties: string[] | null;
+interface NagerHoliday {
+  date: string;
+  name: string;
+  localName?: string;
+  countryCode: string;
+  nationalHoliday?: boolean;
+  subdivisionCodes?: string[] | null;
+  holidayTypes: string[];
 }
 
 interface NagerCountry {
@@ -32,7 +37,7 @@ interface NagerCountry {
   name: string;
 }
 
-const API_BASE_URL = 'https://date.nager.at/api/v3';
+const API_BASE_URL = 'https://nagerholidays.com/api/v4';
 const SETTINGS_ID = 'default';
 const GERMAN_STATES: AvailableRegion[] = [
   { regionCode: 'DE-BW', name: 'Baden-Württemberg' },
@@ -67,7 +72,7 @@ export class HolidaysService {
       return this.availableCountriesCache;
     }
 
-    const data = await this.fetchJson(`${API_BASE_URL}/AvailableCountries`);
+    const data = await this.fetchJson(`${API_BASE_URL}/Countries/Available`);
     if (
       !Array.isArray(data) ||
       !data.every(
@@ -102,7 +107,7 @@ export class HolidaysService {
     const holidays = await this.getNagerHolidays(year, countryCode);
     const regionCodes = new Set<string>();
     for (const holiday of holidays) {
-      for (const regionCode of holiday.counties ?? []) {
+      for (const regionCode of holiday.subdivisionCodes ?? []) {
         regionCodes.add(regionCode);
       }
     }
@@ -132,10 +137,7 @@ export class HolidaysService {
     countryName: string;
     regionCode?: string | null;
   }): Promise<CompanySettings> {
-    if (
-      dto.regionCode &&
-      !dto.regionCode.startsWith(`${dto.countryCode}-`)
-    ) {
+    if (dto.regionCode && !dto.regionCode.startsWith(`${dto.countryCode}-`)) {
       throw new BadRequestException(
         'The selected region does not belong to the selected country',
       );
@@ -183,12 +185,16 @@ export class HolidaysService {
     const holidays = nagerHolidays
       .filter(
         (holiday) =>
-          holiday.global ||
-          holiday.counties === null ||
+          holiday.nationalHoliday === true ||
+          holiday.subdivisionCodes === null ||
           (selectedRegionCode !== undefined &&
-            holiday.counties.includes(selectedRegionCode)),
+            holiday.subdivisionCodes?.includes(selectedRegionCode)),
       )
-      .map(({ date, localName, name }) => ({ date, localName, name }));
+      .map(({ date, localName, name }) => ({
+        date,
+        localName: localName || name,
+        name,
+      }));
     this.publicHolidaysCache.set(cacheKey, holidays);
     return holidays;
   }
@@ -204,7 +210,7 @@ export class HolidaysService {
     }
 
     const data = await this.fetchJson(
-      `${API_BASE_URL}/PublicHolidays/${year}/${encodeURIComponent(countryCode)}`,
+      `${API_BASE_URL}/Holidays/${encodeURIComponent(countryCode)}/${year}`,
     );
     if (
       !Array.isArray(data) ||
@@ -243,12 +249,19 @@ export class HolidaysService {
     return (
       this.isRecord(value) &&
       typeof value.date === 'string' &&
-      typeof value.localName === 'string' &&
       typeof value.name === 'string' &&
-      typeof value.global === 'boolean' &&
-      (value.counties === null ||
-        (Array.isArray(value.counties) &&
-          value.counties.every((county) => typeof county === 'string')))
+      typeof value.countryCode === 'string' &&
+      (value.nationalHoliday === undefined ||
+        typeof value.nationalHoliday === 'boolean') &&
+      Array.isArray(value.holidayTypes) &&
+      value.holidayTypes.every(
+        (holidayType) => typeof holidayType === 'string',
+      ) &&
+      (value.localName === undefined || typeof value.localName === 'string') &&
+      (value.subdivisionCodes === undefined ||
+        value.subdivisionCodes === null ||
+        (Array.isArray(value.subdivisionCodes) &&
+          value.subdivisionCodes.every((code) => typeof code === 'string')))
     );
   }
 

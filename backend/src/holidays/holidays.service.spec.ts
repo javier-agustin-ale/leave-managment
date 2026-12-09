@@ -19,37 +19,41 @@ describe('HolidaysService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('returns and caches national and selected-region holidays', async () => {
+  it('returns and caches national and selected-region v4 holidays', async () => {
     fetchMock.mockResolvedValue(
       new Response(
         JSON.stringify([
           {
             date: '2026-01-01',
-            localName: 'New Year',
             name: 'New Year',
-            global: true,
-            counties: null,
+            countryCode: 'DE',
+            nationalHoliday: true,
+            subdivisionCodes: null,
+            holidayTypes: ['Public'],
           },
           {
             date: '2026-02-01',
-            localName: 'Baden-Württemberg Day',
             name: 'Baden-Württemberg Day',
-            global: false,
-            counties: ['DE-BW'],
+            countryCode: 'DE',
+            nationalHoliday: false,
+            subdivisionCodes: ['DE-BW'],
+            holidayTypes: ['Public'],
           },
           {
             date: '2026-03-01',
-            localName: 'Bavarian Day',
             name: 'Bavarian Day',
-            global: false,
-            counties: ['DE-BY'],
+            countryCode: 'DE',
+            nationalHoliday: false,
+            subdivisionCodes: ['DE-BY'],
+            holidayTypes: ['Public'],
           },
           {
             date: '2026-05-01',
-            localName: 'Labour Day',
             name: 'Labour Day',
-            global: false,
-            counties: null,
+            countryCode: 'DE',
+            nationalHoliday: true,
+            subdivisionCodes: null,
+            holidayTypes: ['Public'],
           },
         ]),
         { status: 200 },
@@ -61,16 +65,16 @@ describe('HolidaysService', () => {
       { date: '2026-03-01', localName: 'Bavarian Day', name: 'Bavarian Day' },
       { date: '2026-05-01', localName: 'Labour Day', name: 'Labour Day' },
     ];
-    await expect(service.getPublicHolidays(2026, 'DE', 'DE-BY')).resolves.toEqual(
-      expected,
-    );
-    await expect(service.getPublicHolidays(2026, 'DE', 'DE-BY')).resolves.toEqual(
-      expected,
-    );
+    await expect(
+      service.getPublicHolidays(2026, 'DE', 'DE-BY'),
+    ).resolves.toEqual(expected);
+    await expect(
+      service.getPublicHolidays(2026, 'DE', 'DE-BY'),
+    ).resolves.toEqual(expected);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://date.nager.at/api/v3/PublicHolidays/2026/DE',
+      'https://nagerholidays.com/api/v4/Holidays/DE/2026',
     );
   });
 
@@ -104,6 +108,47 @@ describe('HolidaysService', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('fetches available countries and derives regions from v4 subdivisions', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ countryCode: 'DE', name: 'Germany' }]), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              date: '2026-06-04',
+              name: 'Corpus Christi',
+              countryCode: 'AT',
+              nationalHoliday: false,
+              subdivisionCodes: ['AT-1', 'AT-2'],
+              holidayTypes: ['Public'],
+            },
+          ]),
+          { status: 200 },
+        ),
+      );
+
+    await expect(service.getAvailableCountries()).resolves.toEqual([
+      { countryCode: 'DE', name: 'Germany' },
+    ]);
+    await expect(service.getAvailableRegions('AT')).resolves.toEqual([
+      { regionCode: 'AT-1', name: 'AT-1' },
+      { regionCode: 'AT-2', name: 'AT-2' },
+    ]);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'https://nagerholidays.com/api/v4/Countries/Available',
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      `https://nagerholidays.com/api/v4/Holidays/AT/${new Date().getUTCFullYear()}`,
+    );
+  });
+
   it('uses the configured region when listing holidays', async () => {
     upsertSettings.mockResolvedValue({
       id: 'default',
@@ -117,24 +162,27 @@ describe('HolidaysService', () => {
         JSON.stringify([
           {
             date: '2026-01-01',
-            localName: 'New Year',
             name: 'New Year',
-            global: true,
-            counties: null,
+            countryCode: 'DE',
+            nationalHoliday: true,
+            subdivisionCodes: null,
+            holidayTypes: ['Public'],
           },
           {
             date: '2026-02-01',
-            localName: 'Bavarian Day',
             name: 'Bavarian Day',
-            global: false,
-            counties: ['DE-BY'],
+            countryCode: 'DE',
+            nationalHoliday: false,
+            subdivisionCodes: ['DE-BY'],
+            holidayTypes: ['Public'],
           },
           {
             date: '2026-03-01',
-            localName: 'Berlin Day',
             name: 'Berlin Day',
-            global: false,
-            counties: ['DE-BE'],
+            countryCode: 'DE',
+            nationalHoliday: false,
+            subdivisionCodes: ['DE-BE'],
+            holidayTypes: ['Public'],
           },
         ]),
         { status: 200 },

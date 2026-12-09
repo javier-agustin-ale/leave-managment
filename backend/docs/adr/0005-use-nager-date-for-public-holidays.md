@@ -10,7 +10,7 @@ Company leave requests must exclude national and, where available, regional publ
 
 ## Decision
 
-Persist one company country and optional region in a singleton `CompanySettings` record. Retrieve country, region, and holiday data from the Nager.Date v3 API, offering named German states and deriving other region codes from returned holidays where available. Cache API and country-region-year holiday responses in memory, and use the configured location when calculating leave-request working days.
+Persist one company country and optional region in a singleton `CompanySettings` record. Retrieve country and holiday data from the Nager.Date v4 API, offering named German states and deriving other region codes from returned subdivision data where available. Cache API and country-region-year holiday responses in memory, and use the configured location when calculating leave-request working days. Map v4 holiday names into the backend response shape, using the English name when a local name is unavailable.
 
 ## Alternatives Considered
 
