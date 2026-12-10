@@ -23,6 +23,70 @@ export interface BackupReviewerOption {
   fullName: string;
 }
 
+type LeaveDayPart = 'FULL_DAY' | 'MORNING' | 'AFTERNOON';
+
+interface LeavePeriod {
+  startDate: Date;
+  endDate: Date;
+  startAfternoon: boolean;
+  endMorning: boolean;
+}
+
+function partOnDate(period: LeavePeriod, date: string): LeaveDayPart {
+  const startDate = period.startDate.toISOString().slice(0, 10);
+  const endDate = period.endDate.toISOString().slice(0, 10);
+  if (date === startDate && date === endDate) {
+    return period.startAfternoon
+      ? 'AFTERNOON'
+      : period.endMorning
+        ? 'MORNING'
+        : 'FULL_DAY';
+  }
+  if (date === startDate && period.startAfternoon) {
+    return 'AFTERNOON';
+  }
+  if (date === endDate && period.endMorning) {
+    return 'MORNING';
+  }
+  return 'FULL_DAY';
+}
+
+function hasOverlappingLeaveTime(
+  existing: LeavePeriod,
+  requested: LeavePeriod,
+): boolean {
+  const existingStart = existing.startDate.toISOString().slice(0, 10);
+  const existingEnd = existing.endDate.toISOString().slice(0, 10);
+  const requestedStart = requested.startDate.toISOString().slice(0, 10);
+  const requestedEnd = requested.endDate.toISOString().slice(0, 10);
+  const overlapStart =
+    existingStart > requestedStart ? existingStart : requestedStart;
+  const overlapEnd = existingEnd < requestedEnd ? existingEnd : requestedEnd;
+  if (overlapStart > overlapEnd) {
+    return false;
+  }
+
+  const overlapDays =
+    (Date.parse(`${overlapEnd}T00:00:00.000Z`) -
+      Date.parse(`${overlapStart}T00:00:00.000Z`)) /
+    86_400_000;
+  if (overlapDays > 1) {
+    return true;
+  }
+
+  const overlapDates =
+    overlapStart === overlapEnd ? [overlapStart] : [overlapStart, overlapEnd];
+  return overlapDates.some((date) => {
+    const existingPart = partOnDate(existing, date);
+    const requestedPart = partOnDate(requested, date);
+    return (
+      existingPart === 'FULL_DAY' ||
+      requestedPart === 'FULL_DAY' ||
+      existingPart === requestedPart
+    );
+  });
+}
+
 @Injectable()
 export class LeaveRequestsService {
   constructor(
@@ -93,6 +157,16 @@ export class LeaveRequestsService {
       await this.validateBackupTeamLeader(userId, dto.backupTeamLeaderId);
     }
 
+    const startAfternoon = dto.startAfternoon ?? false;
+    const endMorning = dto.endMorning ?? false;
+    const startDateKey = startDate.toISOString().slice(0, 10);
+    const endDateKey = endDate.toISOString().slice(0, 10);
+    if (startDateKey === endDateKey && startAfternoon && endMorning) {
+      throw new BadRequestException(
+        'A single-day leave request can select either morning or afternoon, not both',
+      );
+    }
+
     const holidayDates = new Set<string>();
     const firstYear = startDate.getUTCFullYear();
     const lastYear = endDate.getUTCFullYear();
@@ -103,23 +177,41 @@ export class LeaveRequestsService {
       }
     }
 
-    const workingDays = calculateWorkingDays(startDate, endDate, holidayDates);
+    const workingDays = calculateWorkingDays(startDate, endDate, holidayDates, {
+      startAfternoon,
+      endMorning,
+    });
     if (workingDays <= 0) {
       throw new BadRequestException(
         'Leave request must include at least one working day',
       );
     }
 
-    const overlappingRequest = await this.prisma.leaveRequest.findFirst({
+    const overlappingRequests = await this.prisma.leaveRequest.findMany({
       where: {
         userId,
         status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
         startDate: { lte: endDate },
         endDate: { gte: startDate },
       },
-      select: { id: true },
+      select: {
+        startDate: true,
+        endDate: true,
+        startAfternoon: true,
+        endMorning: true,
+      },
     });
-    if (overlappingRequest) {
+    const requestedPeriod: LeavePeriod = {
+      startDate,
+      endDate,
+      startAfternoon,
+      endMorning,
+    };
+    if (
+      overlappingRequests.some((request) =>
+        hasOverlappingLeaveTime(request, requestedPeriod),
+      )
+    ) {
       throw new BadRequestException(
         'Leave request overlaps an existing pending or approved request',
       );
@@ -128,9 +220,7 @@ export class LeaveRequestsService {
     if (dto.type === LeaveType.VACATION) {
       const balance = await this.getUserBalance(userId);
       if (workingDays > balance.available) {
-        throw new BadRequestException(
-          'Insufficient vacation days available',
-        );
+        throw new BadRequestException('Insufficient vacation days available');
       }
     }
 
@@ -140,6 +230,8 @@ export class LeaveRequestsService {
         type: dto.type,
         startDate,
         endDate,
+        startAfternoon,
+        endMorning,
         workingDays,
         reason: dto.reason,
         ...(dto.backupTeamLeaderId

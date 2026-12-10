@@ -63,7 +63,9 @@ model LeaveRequest {
   type               LeaveType
   startDate          DateTime
   endDate            DateTime
-  workingDays        Int
+  startAfternoon     Boolean     @default(false)
+  endMorning         Boolean     @default(false)
+  workingDays        Float
   reason             String?
   reviewerComment    String?
   status             LeaveStatus @default(PENDING)

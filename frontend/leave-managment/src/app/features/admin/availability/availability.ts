@@ -16,6 +16,7 @@ import {
   RegionOption,
 } from '../../../core/services/holidays.service';
 import { CompanyAvailabilityParams, UsersService } from '../../../core/services/users.service';
+import { formatWorkingDaysLabel } from '../../../shared/utils/working-days.util';
 
 type StatusFilter = AvailabilityStatus | 'ALL';
 
@@ -41,6 +42,8 @@ interface CalendarLeave {
   startIndex: number;
   span: number;
   lane: number;
+  startAfternoon: boolean;
+  endMorning: boolean;
   workingDays: number;
   dateRange: string;
 }
@@ -142,6 +145,7 @@ export class AdminAvailability {
   protected readonly isSavingSettings = signal(false);
   protected readonly settingsSaveError = signal<string | null>(null);
   protected readonly settingsSuccessMessage = signal<string | null>(null);
+  protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
 
   protected readonly selectedYear = computed(() => parseMonth(this.selectedMonth()).year);
   protected readonly filteredCountryOptions = computed(() => {
@@ -244,6 +248,8 @@ export class AdminAvailability {
               dateTimestamp(leaveEnd) > dateTimestamp(monthEnd) ? monthEnd : leaveEnd;
             return {
               leave,
+              startAfternoon: leave.startAfternoon && leaveStart === clippedStart,
+              endMorning: leave.endMorning && leaveEnd === clippedEnd,
               startIndex: Number(clippedStart.slice(-2)) - 1,
               endIndex: Number(clippedEnd.slice(-2)) - 1,
             };
@@ -252,22 +258,26 @@ export class AdminAvailability {
             (left, right) => left.startIndex - right.startIndex || left.endIndex - right.endIndex,
           );
         const laneEndIndexes: number[] = [];
-        const calendarLeaves = sortedLeaves.map(({ leave, startIndex, endIndex }) => {
-          let lane = laneEndIndexes.findIndex((endIndexInLane) => endIndexInLane < startIndex);
-          if (lane === -1) {
-            lane = laneEndIndexes.length;
-          }
-          laneEndIndexes[lane] = endIndex;
-          return {
-            id: leave.id,
-            type: leave.type,
-            startIndex,
-            span: endIndex - startIndex + 1,
-            lane,
-            workingDays: leave.workingDays,
-            dateRange: formatLeaveDateRange(leave.startDate, leave.endDate),
-          };
-        });
+        const calendarLeaves = sortedLeaves.map(
+          ({ leave, startIndex, endIndex, startAfternoon, endMorning }) => {
+            let lane = laneEndIndexes.findIndex((endIndexInLane) => endIndexInLane < startIndex);
+            if (lane === -1) {
+              lane = laneEndIndexes.length;
+            }
+            laneEndIndexes[lane] = endIndex;
+            return {
+              id: leave.id,
+              type: leave.type,
+              startIndex,
+              span: endIndex - startIndex + 1,
+              lane,
+              startAfternoon,
+              endMorning,
+              workingDays: leave.workingDays,
+              dateRange: formatLeaveDateRange(leave.startDate, leave.endDate),
+            };
+          },
+        );
 
         return {
           ...person,
@@ -505,12 +515,47 @@ export class AdminAvailability {
   protected leaveTypeClass(type: LeaveType): string {
     switch (type) {
       case 'VACATION':
-        return 'border-emerald-300 bg-emerald-200/90 text-emerald-900';
+        return 'border-emerald-300 bg-emerald-200/90';
       case 'SICK':
-        return 'border-rose-300 bg-rose-200/90 text-rose-900';
+        return 'border-rose-300 bg-rose-200/90';
       case 'PERSONAL':
-        return 'border-sky-300 bg-sky-200/90 text-sky-900';
+        return 'border-sky-300 bg-sky-200/90';
     }
+  }
+
+  protected leaveTypeTextClass(type: LeaveType): string {
+    switch (type) {
+      case 'VACATION':
+        return 'text-emerald-900';
+      case 'SICK':
+        return 'text-rose-900';
+      case 'PERSONAL':
+        return 'text-sky-900';
+    }
+  }
+
+  protected leaveMaskImage(leave: CalendarLeave): string | null {
+    if (
+      (!leave.startAfternoon && !leave.endMorning) ||
+      (leave.span === 1 && leave.startAfternoon && leave.endMorning)
+    ) {
+      return null;
+    }
+
+    const stops = leave.startAfternoon
+      ? [
+          'transparent 0%',
+          `transparent ${(50 / leave.span).toFixed(4)}%`,
+          `white ${(50 / leave.span).toFixed(4)}%`,
+        ]
+      : ['white 0%'];
+    if (leave.endMorning) {
+      const endHalfStart = (((leave.span - 0.5) / leave.span) * 100).toFixed(4);
+      stops.push(`white ${endHalfStart}%`, `transparent ${endHalfStart}%`, 'transparent 100%');
+    } else {
+      stops.push('white 100%');
+    }
+    return `linear-gradient(to right, ${stops.join(', ')})`;
   }
 
   protected calendarGridColumns(): string {

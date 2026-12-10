@@ -35,6 +35,8 @@ export interface LeaveRequest {
   type: LeaveType;
   startDate: string;
   endDate: string;
+  startAfternoon: boolean;
+  endMorning: boolean;
   workingDays: number;
   reason: string | null;
   reviewerComment: string | null;
@@ -46,7 +48,15 @@ export interface LeaveRequest {
 
 export type AvailabilityLeaveRequest = Pick<
   LeaveRequest,
-  'id' | 'type' | 'startDate' | 'endDate' | 'workingDays' | 'reason' | 'status'
+  | 'id'
+  | 'type'
+  | 'startDate'
+  | 'endDate'
+  | 'startAfternoon'
+  | 'endMorning'
+  | 'workingDays'
+  | 'reason'
+  | 'status'
 >;
 
 export interface UserAvailability extends User {

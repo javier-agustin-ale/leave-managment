@@ -5,6 +5,7 @@ import { FormField, form } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import { LeaveRequest, LeaveType } from '../../core/models/models';
 import { LeaveRequestsService } from '../../core/services/leave-requests.service';
+import { formatWorkingDaysLabel } from '../../shared/utils/working-days.util';
 
 type ReviewStatus = 'APPROVED' | 'REJECTED';
 
@@ -20,10 +21,9 @@ interface ReviewDraft {
 export class TeamApprovals {
   private readonly leaveRequestsService = inject(LeaveRequestsService);
 
+  protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
   protected readonly pendingRequests = signal<LeaveRequest[] | null>(null);
-  protected readonly pendingRequestCount = computed(
-    () => this.pendingRequests()?.length ?? 0,
-  );
+  protected readonly pendingRequestCount = computed(() => this.pendingRequests()?.length ?? 0);
   protected readonly isLoading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly reviewDialog = signal<{
@@ -60,10 +60,7 @@ export class TeamApprovals {
       });
   }
 
-  protected openReviewDialog(
-    request: LeaveRequest,
-    status: ReviewStatus,
-  ): void {
+  protected openReviewDialog(request: LeaveRequest, status: ReviewStatus): void {
     if (this.isLoading() || this.isSubmittingReview()) {
       return;
     }
@@ -100,21 +97,15 @@ export class TeamApprovals {
     this.reviewError.set(null);
     this.leaveRequestsService
       .reviewRequest(review.request.id, payload)
-      .pipe(
-        finalize(() => this.isSubmittingReview.set(false)),
-      )
+      .pipe(finalize(() => this.isSubmittingReview.set(false)))
       .subscribe({
         next: () => {
           this.pendingRequests.update(
             (requests) =>
-              requests?.filter(
-                (pendingRequest) => pendingRequest.id !== review.request.id,
-              ) ?? null,
+              requests?.filter((pendingRequest) => pendingRequest.id !== review.request.id) ?? null,
           );
           this.successMessage.set(
-            review.status === 'APPROVED'
-              ? 'Request approved'
-              : 'Request rejected',
+            review.status === 'APPROVED' ? 'Request approved' : 'Request rejected',
           );
           this.reviewDialog.set(null);
           this.reviewDraft.set({ reviewerComment: '' });
@@ -175,9 +166,7 @@ export class TeamApprovals {
   private getErrorMessage(error: unknown): string {
     if (error instanceof HttpErrorResponse) {
       const responseMessage =
-        typeof error.error === 'object' && error.error !== null
-          ? error.error['message']
-          : null;
+        typeof error.error === 'object' && error.error !== null ? error.error['message'] : null;
       if (typeof responseMessage === 'string') {
         return responseMessage;
       }

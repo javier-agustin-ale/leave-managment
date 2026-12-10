@@ -10,6 +10,8 @@ describe('Leave request DTOs', () => {
       type: LeaveType.VACATION,
       startDate: '2026-03-09',
       endDate: '2026-03-13',
+      startAfternoon: true,
+      endMorning: false,
     });
 
     expect(validateSync(dto)).toHaveLength(0);
@@ -19,6 +21,16 @@ describe('Leave request DTOs', () => {
           type: 'INVALID',
           startDate: 'not-a-date',
           endDate: '2026-03-13',
+        }),
+      ),
+    ).not.toHaveLength(0);
+    expect(
+      validateSync(
+        Object.assign(new CreateLeaveRequestDto(), {
+          type: LeaveType.VACATION,
+          startDate: '2026-03-09',
+          endDate: '2026-03-13',
+          startAfternoon: 'true',
         }),
       ),
     ).not.toHaveLength(0);

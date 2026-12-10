@@ -603,8 +603,7 @@
 
                 @for (leave of person.calendarLeaves; track leave.id) {
                   <div
-                    class="group relative z-10 mx-px my-1 flex min-w-0 items-center rounded-full border px-2 text-[11px] font-semibold shadow-sm focus-within:z-40 focus-within:outline-none focus-within:ring-2 focus-within:ring-indigo-500"
-                    [class]="leaveTypeClass(leave.type)"
+                    class="group relative z-10 mx-px my-1 flex min-w-0 items-center rounded-full px-2 text-[11px] font-semibold shadow-sm focus-within:z-40 focus-within:outline-none focus-within:ring-2 focus-within:ring-indigo-500"
                     [style.grid-column]="leave.startIndex + 2 + ' / span ' + leave.span"
                     [style.grid-row]="leave.lane + 1"
                     [attr.aria-label]="
@@ -612,12 +611,20 @@
                       ', ' +
                       leave.dateRange +
                       ', ' +
-                      leave.workingDays +
-                      ' working days'
+                      formatWorkingDaysLabel(leave.workingDays)
                     "
                     tabindex="0"
                   >
-                    <span class="truncate">{{ leaveTypeLabel(leave.type) }}</span>
+                    <span
+                      class="pointer-events-none absolute inset-0 rounded-full border"
+                      [class]="leaveTypeClass(leave.type)"
+                      [style.mask-image]="leaveMaskImage(leave)"
+                      [style.webkit-mask-image]="leaveMaskImage(leave)"
+                      aria-hidden="true"
+                    ></span>
+                    <span class="relative z-10 truncate" [class]="leaveTypeTextClass(leave.type)">
+                      {{ leaveTypeLabel(leave.type) }}
+                    </span>
                     <span
                       class="pointer-events-none absolute bottom-full left-0 z-50 mb-2 hidden w-56 rounded-lg border border-slate-200 bg-white p-3 text-left text-slate-800 shadow-lg group-hover:block group-focus:block"
                       role="tooltip"
@@ -625,7 +632,7 @@
                       <span class="block text-xs font-bold">{{ leaveTypeLabel(leave.type) }}</span>
                       <span class="mt-1 block text-xs text-slate-600">{{ leave.dateRange }}</span>
                       <span class="mt-1 block text-xs text-slate-500">
-                        {{ leave.workingDays }} working days
+                        {{ formatWorkingDaysLabel(leave.workingDays) }}
                       </span>
                     </span>
                   </div>

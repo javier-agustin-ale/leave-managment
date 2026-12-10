@@ -25,20 +25,62 @@ import {
   LeaveType,
   VacationBalance,
 } from '../../core/models/models';
-import { calculateWorkingDays } from '../../shared/utils/working-days.util';
+import { calculateWorkingDays, formatWorkingDaysLabel } from '../../shared/utils/working-days.util';
 
 interface LeaveRequestDraft {
   type: LeaveType;
   startDate: string;
   endDate: string;
+  startAfternoon: boolean;
+  endMorning: boolean;
   reason: string;
   backupTeamLeaderId: string;
+}
+
+interface CalendarCell {
+  date: string;
+  dayNumber: number;
+  isWeekend: boolean;
+  leaveMarker: ExistingLeaveMarker | null;
+}
+
+type ExistingLeaveStatus = Extract<LeaveStatus, 'APPROVED' | 'PENDING'>;
+type LeaveDayPart = 'FULL_DAY' | 'MORNING' | 'AFTERNOON';
+
+interface ExistingLeaveMarker {
+  requestId: string;
+  status: ExistingLeaveStatus;
+  part: LeaveDayPart;
+}
+
+interface LeaveBoundaryFlags {
+  startAfternoon: boolean;
+  endMorning: boolean;
+}
+
+type SingleDayPart = 'FULL_DAY' | 'MORNING' | 'AFTERNOON';
+
+function requestPartOnDate(request: LeaveRequest, date: string): LeaveDayPart {
+  const startDate = request.startDate.slice(0, 10);
+  const endDate = request.endDate.slice(0, 10);
+  if (startDate === endDate && date === startDate) {
+    return request.startAfternoon ? 'AFTERNOON' : request.endMorning ? 'MORNING' : 'FULL_DAY';
+  }
+  if (date === startDate && request.startAfternoon) {
+    return 'AFTERNOON';
+  }
+  if (date === endDate && request.endMorning) {
+    return 'MORNING';
+  }
+  return 'FULL_DAY';
 }
 
 const EMPTY_DRAFT: LeaveRequestDraft = {
   type: 'VACATION',
   startDate: '',
   endDate: '',
+  startAfternoon: false,
+  endMorning: false,
   reason: '',
   backupTeamLeaderId: '',
 };
@@ -53,7 +95,9 @@ export class MySpace {
   private readonly holidaysService = inject(HolidaysService);
   private readonly loadingHolidayYears = new Set<number>();
   private readonly holidayRetryToken = signal(0);
+  private readonly rangeSelectionPending = signal(false);
 
+  protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
   protected readonly balance = signal<VacationBalance | null>(null);
   protected readonly requests = signal<LeaveRequest[]>([]);
   protected readonly isBalanceLoading = signal(true);
@@ -70,9 +114,104 @@ export class MySpace {
   protected readonly cancellingRequestId = signal<string | null>(null);
   protected readonly confirmingRequestId = signal<string | null>(null);
   protected readonly holidayDates = signal<Set<string>>(new Set());
+  protected readonly holidaysByDate = signal<Map<string, PublicHoliday>>(new Map());
   protected readonly loadedHolidayYears = signal<Set<number>>(new Set());
   protected readonly isLoadingHolidays = signal(false);
   protected readonly holidayError = signal<string | null>(null);
+  protected readonly dateSelectionError = signal<string | null>(null);
+  protected readonly calendarMonth = signal({
+    year: new Date().getUTCFullYear(),
+    month: new Date().getUTCMonth(),
+  });
+  protected readonly existingLeaveMarkerByDate = computed(() => {
+    const { year, month } = this.calendarMonth();
+    const monthStart = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    const monthEnd = new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10);
+    const markerByDate = new Map<string, ExistingLeaveMarker>();
+
+    for (const request of this.requests()) {
+      if (request.status !== 'APPROVED' && request.status !== 'PENDING') {
+        continue;
+      }
+
+      const requestStart = request.startDate.slice(0, 10);
+      const requestEnd = request.endDate.slice(0, 10);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(requestStart) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(requestEnd) ||
+        requestEnd < monthStart ||
+        requestStart > monthEnd ||
+        requestEnd < requestStart
+      ) {
+        continue;
+      }
+
+      const firstDate = requestStart < monthStart ? monthStart : requestStart;
+      const lastDate = requestEnd > monthEnd ? monthEnd : requestEnd;
+      const currentDate = new Date(`${firstDate}T00:00:00.000Z`);
+      const finalDate = new Date(`${lastDate}T00:00:00.000Z`);
+
+      while (currentDate <= finalDate) {
+        const date = currentDate.toISOString().slice(0, 10);
+        const existingMarker = markerByDate.get(date);
+        if (request.status === 'APPROVED' || existingMarker?.status !== 'APPROVED') {
+          const requestMarker: ExistingLeaveMarker = {
+            requestId: request.id,
+            status: request.status,
+            part: requestPartOnDate(request, date),
+          };
+          if (!existingMarker) {
+            markerByDate.set(date, requestMarker);
+          } else {
+            const preferredMarker =
+              existingMarker.status === 'APPROVED' || request.status !== 'APPROVED'
+                ? existingMarker
+                : requestMarker;
+            markerByDate.set(date, {
+              ...preferredMarker,
+              part:
+                existingMarker.part === 'FULL_DAY' ||
+                requestMarker.part === 'FULL_DAY' ||
+                existingMarker.part !== requestMarker.part
+                  ? 'FULL_DAY'
+                  : existingMarker.part,
+            });
+          }
+        }
+        currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+      }
+    }
+
+    return markerByDate;
+  });
+  protected readonly weekdayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  protected readonly calendarMonthLabel = computed(() =>
+    new Intl.DateTimeFormat(undefined, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(this.calendarMonth().year, this.calendarMonth().month, 1))),
+  );
+  protected readonly calendarCells = computed(() => {
+    const { year, month } = this.calendarMonth();
+    const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+    const leadingEmptyCells = (firstWeekday + 6) % 7;
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const cells: Array<CalendarCell | null> = Array.from({ length: 42 }, () => null);
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const date = new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
+      const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+      cells[leadingEmptyCells + day - 1] = {
+        date,
+        dayNumber: day,
+        isWeekend: weekday === 0 || weekday === 6,
+        leaveMarker: this.existingLeaveMarkerByDate().get(date) ?? null,
+      };
+    }
+
+    return cells;
+  });
   protected readonly requestDraft = signal<LeaveRequestDraft>({
     ...EMPTY_DRAFT,
   });
@@ -86,15 +225,19 @@ export class MySpace {
   });
   protected readonly sortedRequests = computed(() =>
     [...this.requests()].sort(
-      (left, right) =>
-        new Date(right.createdAt).getTime() -
-        new Date(left.createdAt).getTime(),
+      (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
     ),
   );
   protected readonly previewWorkingDays = computed(() => {
-    const { startDate, endDate } = this.requestDraft();
-    return calculateWorkingDays(startDate, endDate, this.holidayDates());
+    const { startDate, endDate, startAfternoon, endMorning } = this.requestDraft();
+    return calculateWorkingDays(startDate, endDate, this.holidayDates(), {
+      startAfternoon,
+      endMorning,
+    });
   });
+  protected readonly previewWorkingDayUnit = computed(() =>
+    this.previewWorkingDays() === 0.5 || this.previewWorkingDays() === 1 ? 'day' : 'days',
+  );
   protected readonly hasValidDateRange = computed(() => {
     const { startDate, endDate } = this.requestDraft();
     return Boolean(startDate && endDate && endDate >= startDate);
@@ -113,8 +256,25 @@ export class MySpace {
       return weekday !== 0 && weekday !== 6;
     }).length;
   });
+  protected readonly isSingleDaySelection = computed(() => {
+    const { startDate, endDate } = this.requestDraft();
+    return Boolean(startDate && endDate && startDate === endDate);
+  });
+  protected readonly singleDayPart = computed<SingleDayPart>(() => {
+    const draft = this.requestDraft();
+    if (draft.startAfternoon) {
+      return 'AFTERNOON';
+    }
+    if (draft.endMorning) {
+      return 'MORNING';
+    }
+    return 'FULL_DAY';
+  });
   protected readonly requestHolidayDataReady = computed(() =>
-    this.requestHolidayYears().every((year) => this.loadedHolidayYears().has(year)),
+    (this.selectedRequestHolidayYears().length > 0
+      ? this.selectedRequestHolidayYears()
+      : [this.calendarMonth().year]
+    ).every((year) => this.loadedHolidayYears().has(year)),
   );
   protected readonly exceedsBalance = computed(() => {
     const draft = this.requestDraft();
@@ -126,20 +286,19 @@ export class MySpace {
       this.previewWorkingDays() > available
     );
   });
-  protected readonly canSubmit = computed(
-    () => {
-      const draft = this.requestDraft();
-      return (
-        this.requestForm().valid() &&
-        this.hasValidDateRange() &&
-        this.requestHolidayDataReady() &&
-        this.previewWorkingDays() > 0 &&
-        !this.exceedsBalance() &&
-        (draft.type !== 'VACATION' || this.balance() !== null) &&
-        !this.isSubmitting()
-      );
-    },
-  );
+  protected readonly canSubmit = computed(() => {
+    const draft = this.requestDraft();
+    return (
+      this.requestForm().valid() &&
+      this.hasValidDateRange() &&
+      !this.hasExistingTimeOverlap(draft.startDate, draft.endDate, draft) &&
+      this.requestHolidayDataReady() &&
+      this.previewWorkingDays() > 0 &&
+      !this.exceedsBalance() &&
+      (draft.type !== 'VACATION' || this.balance() !== null) &&
+      !this.isSubmitting()
+    );
+  });
 
   private readonly requestHolidayEffect = effect(() => {
     if (!this.isRequestModalOpen()) {
@@ -163,13 +322,364 @@ export class MySpace {
 
   protected openRequestModal(): void {
     this.requestDraft.set({ ...EMPTY_DRAFT });
+    this.rangeSelectionPending.set(false);
+    this.calendarMonth.set({
+      year: new Date().getUTCFullYear(),
+      month: new Date().getUTCMonth(),
+    });
     this.submitError.set(null);
     this.loadBackupReviewers();
+    this.dateSelectionError.set(null);
     this.isRequestModalOpen.set(true);
   }
 
   protected retryBackupReviewers(): void {
     this.loadBackupReviewers();
+  }
+
+  protected changeCalendarMonth(monthOffset: number): void {
+    const currentMonth = this.calendarMonth();
+    const nextMonth = new Date(Date.UTC(currentMonth.year, currentMonth.month + monthOffset, 1));
+    this.calendarMonth.set({
+      year: nextMonth.getUTCFullYear(),
+      month: nextMonth.getUTCMonth(),
+    });
+  }
+
+  protected selectCalendarDate(date: string): void {
+    const draft = this.requestDraft();
+    const startsNewSelection = !draft.startDate || !this.rangeSelectionPending();
+    const startDate = startsNewSelection ? date : date < draft.startDate ? date : draft.startDate;
+    const endDate = startsNewSelection ? date : date < draft.startDate ? draft.startDate : date;
+    const boundaryFlags = this.availableBoundaryFlags(startDate, endDate);
+    if (!boundaryFlags) {
+      this.dateSelectionError.set(
+        'That date or range overlaps existing leave. Only the unoccupied half of a half-day can be requested.',
+      );
+      return;
+    }
+
+    this.requestDraft.update((currentDraft) => ({
+      ...currentDraft,
+      startDate,
+      endDate,
+      ...boundaryFlags,
+    }));
+    this.rangeSelectionPending.set(startsNewSelection);
+    this.dateSelectionError.set(null);
+  }
+
+  protected clearDateSelection(): void {
+    this.requestDraft.update((draft) => ({
+      ...draft,
+      startDate: '',
+      endDate: '',
+      startAfternoon: false,
+      endMorning: false,
+    }));
+    this.rangeSelectionPending.set(false);
+    this.dateSelectionError.set(null);
+  }
+
+  protected setSingleDayPart(part: SingleDayPart): void {
+    const draft = this.requestDraft();
+    const boundaryFlags = {
+      startAfternoon: part === 'AFTERNOON',
+      endMorning: part === 'MORNING',
+    };
+    if (this.hasExistingTimeOverlap(draft.startDate, draft.endDate, boundaryFlags)) {
+      this.dateSelectionError.set('That half of the day is already covered by existing leave.');
+      return;
+    }
+
+    this.requestDraft.update((draft) => ({
+      ...draft,
+      ...boundaryFlags,
+    }));
+    this.dateSelectionError.set(null);
+  }
+
+  protected isSingleDayPartAvailable(part: SingleDayPart): boolean {
+    const draft = this.requestDraft();
+    return !this.hasExistingTimeOverlap(draft.startDate, draft.endDate, {
+      startAfternoon: part === 'AFTERNOON',
+      endMorning: part === 'MORNING',
+    });
+  }
+
+  protected setStartAfternoon(enabled: boolean): void {
+    const draft = this.requestDraft();
+    const boundaryFlags = { ...draft, startAfternoon: enabled };
+    if (this.hasExistingTimeOverlap(draft.startDate, draft.endDate, boundaryFlags)) {
+      this.dateSelectionError.set('That half of the day is already covered by existing leave.');
+      return;
+    }
+
+    this.requestDraft.update((draft) => ({
+      ...draft,
+      startAfternoon: enabled,
+    }));
+    this.dateSelectionError.set(null);
+  }
+
+  protected isStartAfternoonAvailable(enabled: boolean): boolean {
+    const draft = this.requestDraft();
+    return !this.hasExistingTimeOverlap(draft.startDate, draft.endDate, {
+      ...draft,
+      startAfternoon: enabled,
+    });
+  }
+
+  protected setEndMorning(enabled: boolean): void {
+    const draft = this.requestDraft();
+    const boundaryFlags = { ...draft, endMorning: enabled };
+    if (this.hasExistingTimeOverlap(draft.startDate, draft.endDate, boundaryFlags)) {
+      this.dateSelectionError.set('That half of the day is already covered by existing leave.');
+      return;
+    }
+
+    this.requestDraft.update((draft) => ({
+      ...draft,
+      endMorning: enabled,
+    }));
+    this.dateSelectionError.set(null);
+  }
+
+  protected isEndMorningAvailable(enabled: boolean): boolean {
+    const draft = this.requestDraft();
+    return !this.hasExistingTimeOverlap(draft.startDate, draft.endDate, {
+      ...draft,
+      endMorning: enabled,
+    });
+  }
+
+  protected isDateInSelection(date: string): boolean {
+    const { startDate, endDate } = this.requestDraft();
+    return Boolean(startDate && endDate && date >= startDate && date <= endDate);
+  }
+
+  protected isDateAtSelectionEdge(date: string): boolean {
+    const { startDate, endDate } = this.requestDraft();
+    return date === startDate || date === endDate;
+  }
+
+  protected selectionFillPart(date: string): LeaveDayPart | null {
+    return this.selectionPart(date);
+  }
+
+  protected calendarFillClass(day: CalendarCell, isSelection: boolean): string {
+    if (isSelection) {
+      return this.isDateAtSelectionEdge(day.date) ? 'bg-violet-700' : 'bg-violet-100';
+    }
+    return day.leaveMarker?.status === 'APPROVED' ? 'bg-emerald-100' : 'bg-amber-100';
+  }
+
+  protected calendarFillLeft(day: CalendarCell, part: LeaveDayPart, isSelection: boolean): string {
+    if (part === 'AFTERNOON') {
+      return '50%';
+    }
+    if (isSelection) {
+      return '0';
+    }
+    return this.isConnectedLeave(day, -1) ? '-0.25rem' : '0';
+  }
+
+  protected calendarFillRight(day: CalendarCell, part: LeaveDayPart, isSelection: boolean): string {
+    if (part === 'MORNING') {
+      return '50%';
+    }
+    if (isSelection) {
+      return '0';
+    }
+    return this.isConnectedLeave(day, 1) ? '-0.25rem' : '0';
+  }
+
+  protected calendarFillRoundedLeft(
+    day: CalendarCell,
+    part: LeaveDayPart,
+    isSelection: boolean,
+  ): boolean {
+    return part === 'AFTERNOON' || isSelection || !this.isConnectedLeave(day, -1);
+  }
+
+  protected calendarFillRoundedRight(
+    day: CalendarCell,
+    part: LeaveDayPart,
+    isSelection: boolean,
+  ): boolean {
+    return part === 'MORNING' || isSelection || !this.isConnectedLeave(day, 1);
+  }
+
+  protected isDateUnavailable(day: CalendarCell): boolean {
+    return day.leaveMarker?.part === 'FULL_DAY';
+  }
+
+  private selectionPart(date: string): LeaveDayPart | null {
+    const draft = this.requestDraft();
+    if (!draft.startDate || !draft.endDate || date < draft.startDate || date > draft.endDate) {
+      return null;
+    }
+
+    if (draft.startDate === draft.endDate) {
+      return draft.startAfternoon ? 'AFTERNOON' : draft.endMorning ? 'MORNING' : 'FULL_DAY';
+    }
+    if (date === draft.startDate && draft.startAfternoon) {
+      return 'AFTERNOON';
+    }
+    if (date === draft.endDate && draft.endMorning) {
+      return 'MORNING';
+    }
+    return 'FULL_DAY';
+  }
+
+  private isConnectedLeave(day: CalendarCell, direction: -1 | 1): boolean {
+    const marker = day.leaveMarker;
+    if (!marker) {
+      return false;
+    }
+
+    const weekday = (new Date(`${day.date}T00:00:00.000Z`).getUTCDay() + 6) % 7;
+    if ((direction === -1 && weekday === 0) || (direction === 1 && weekday === 6)) {
+      return false;
+    }
+
+    const adjacentDate = new Date(`${day.date}T00:00:00.000Z`);
+    adjacentDate.setUTCDate(adjacentDate.getUTCDate() + direction);
+    const adjacentMarker = this.existingLeaveMarkerByDate().get(
+      adjacentDate.toISOString().slice(0, 10),
+    );
+    return adjacentMarker?.requestId === marker.requestId;
+  }
+
+  private availableBoundaryFlags(startDate: string, endDate: string): LeaveBoundaryFlags | null {
+    const options: LeaveBoundaryFlags[] = [
+      { startAfternoon: false, endMorning: false },
+      { startAfternoon: true, endMorning: false },
+      { startAfternoon: false, endMorning: true },
+      { startAfternoon: true, endMorning: true },
+    ];
+    return (
+      options.find(
+        (flags) =>
+          !(startDate === endDate && flags.startAfternoon && flags.endMorning) &&
+          !this.hasExistingTimeOverlap(startDate, endDate, flags),
+      ) ?? null
+    );
+  }
+
+  private hasExistingTimeOverlap(
+    startDate: string,
+    endDate: string,
+    boundaryFlags: LeaveBoundaryFlags,
+  ): boolean {
+    if (!startDate || !endDate || endDate < startDate) {
+      return false;
+    }
+
+    return this.requests().some((request) => {
+      if (request.status !== 'APPROVED' && request.status !== 'PENDING') {
+        return false;
+      }
+      const requestStart = request.startDate.slice(0, 10);
+      const requestEnd = request.endDate.slice(0, 10);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(requestStart) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(requestEnd) ||
+        requestEnd < requestStart ||
+        requestEnd < startDate ||
+        requestStart > endDate
+      ) {
+        return false;
+      }
+
+      const overlapStart = requestStart > startDate ? requestStart : startDate;
+      const overlapEnd = requestEnd < endDate ? requestEnd : endDate;
+      const overlapDays =
+        (Date.parse(`${overlapEnd}T00:00:00.000Z`) - Date.parse(`${overlapStart}T00:00:00.000Z`)) /
+        86_400_000;
+      if (overlapDays > 1) {
+        return true;
+      }
+
+      const overlappingDates =
+        overlapStart === overlapEnd ? [overlapStart] : [overlapStart, overlapEnd];
+      return overlappingDates.some((date) => {
+        const existingPart = requestPartOnDate(request, date);
+        const requestedPart = this.requestPartOnDate(date, startDate, endDate, boundaryFlags);
+        return (
+          existingPart === 'FULL_DAY' ||
+          requestedPart === 'FULL_DAY' ||
+          existingPart === requestedPart
+        );
+      });
+    });
+  }
+
+  private requestPartOnDate(
+    date: string,
+    startDate: string,
+    endDate: string,
+    boundaryFlags: LeaveBoundaryFlags,
+  ): LeaveDayPart {
+    if (startDate === endDate) {
+      return boundaryFlags.startAfternoon
+        ? 'AFTERNOON'
+        : boundaryFlags.endMorning
+          ? 'MORNING'
+          : 'FULL_DAY';
+    }
+    if (date === startDate && boundaryFlags.startAfternoon) {
+      return 'AFTERNOON';
+    }
+    if (date === endDate && boundaryFlags.endMorning) {
+      return 'MORNING';
+    }
+    return 'FULL_DAY';
+  }
+
+  protected isToday(date: string): boolean {
+    return date === new Date().toISOString().slice(0, 10);
+  }
+
+  protected holidayName(date: string): string | null {
+    const holiday = this.holidaysByDate().get(date);
+    return holiday ? holiday.localName || holiday.name : null;
+  }
+
+  protected calendarDateTitle(date: string): string | null {
+    const details: string[] = [];
+    const marker = this.existingLeaveMarkerByDate().get(date);
+    if (marker?.status === 'APPROVED') {
+      details.push('Approved leave');
+    } else if (marker?.status === 'PENDING') {
+      details.push('Pending leave request');
+    }
+    if (marker) {
+      if (marker.part === 'FULL_DAY') {
+        details.push('Not selectable for this request');
+      } else if (marker.part === 'AFTERNOON') {
+        details.push('Afternoon already booked; morning available');
+      } else {
+        details.push('Morning already booked; afternoon available');
+      }
+    }
+    const holiday = this.holidayName(date);
+    if (holiday) {
+      details.push(`Public holiday: ${holiday}`);
+    }
+    return details.length > 0 ? details.join(' · ') : null;
+  }
+
+  protected calendarDateLabel(date: string): string {
+    const label = new Intl.DateTimeFormat(undefined, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${date}T00:00:00.000Z`));
+    const title = this.calendarDateTitle(date);
+    return title ? `${label}, ${title.replaceAll(' · ', ', ')}` : label;
   }
 
   protected closeRequestModal(): void {
@@ -192,6 +702,8 @@ export class MySpace {
       type: draft.type,
       startDate: draft.startDate,
       endDate: draft.endDate,
+      startAfternoon: draft.startAfternoon,
+      endMorning: draft.endMorning,
       ...(draft.reason.trim() ? { reason: draft.reason.trim() } : {}),
       ...(draft.backupTeamLeaderId
         ? { backupTeamLeaderId: draft.backupTeamLeaderId }
@@ -220,9 +732,7 @@ export class MySpace {
       return;
     }
 
-    this.confirmingRequestId.update((currentId) =>
-      currentId === request.id ? null : request.id,
-    );
+    this.confirmingRequestId.update((currentId) => (currentId === request.id ? null : request.id));
   }
 
   protected cancelRequest(request: LeaveRequest): void {
@@ -334,23 +844,22 @@ export class MySpace {
       });
   }
 
-  private requestHolidayYears(): number[] {
+  private selectedRequestHolidayYears(): number[] {
     const draft = this.requestDraft();
     const years = [draft.startDate, draft.endDate]
       .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
       .map((date) => Number(date.slice(0, 4)))
       .filter((year) => year >= 1 && year <= 9999);
 
-    return years.length > 0
-      ? [...new Set(years)]
-      : [new Date().getUTCFullYear()];
+    return [...new Set(years)];
+  }
+
+  private requestHolidayYears(): number[] {
+    return [...new Set([this.calendarMonth().year, ...this.selectedRequestHolidayYears()])];
   }
 
   private loadHolidayYear(year: number): void {
-    if (
-      this.loadedHolidayYears().has(year) ||
-      this.loadingHolidayYears.has(year)
-    ) {
+    if (this.loadedHolidayYears().has(year) || this.loadingHolidayYears.has(year)) {
       return;
     }
 
@@ -368,10 +877,13 @@ export class MySpace {
       .subscribe({
         next: (holidays: PublicHoliday[]) => {
           const nextDates = new Set(this.holidayDates());
+          const nextHolidaysByDate = new Map(this.holidaysByDate());
           for (const holiday of holidays) {
             nextDates.add(holiday.date);
+            nextHolidaysByDate.set(holiday.date, holiday);
           }
           this.holidayDates.set(nextDates);
+          this.holidaysByDate.set(nextHolidaysByDate);
           this.loadedHolidayYears.update((years) => new Set(years).add(year));
         },
         error: (error: unknown) => {
@@ -397,9 +909,7 @@ export class MySpace {
   private getErrorMessage(error: unknown): string {
     if (error instanceof HttpErrorResponse) {
       const responseMessage =
-        typeof error.error === 'object' && error.error !== null
-          ? error.error['message']
-          : null;
+        typeof error.error === 'object' && error.error !== null ? error.error['message'] : null;
       if (typeof responseMessage === 'string') {
         return responseMessage;
       }

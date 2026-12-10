@@ -34,16 +34,16 @@ describe('LeaveRequestsService', () => {
       annualVacationAllowance: 20,
       leaveRequests: [
         { status: 'APPROVED', workingDays: 4 },
-        { status: 'APPROVED', workingDays: 3 },
-        { status: 'PENDING', workingDays: 2 },
+        { status: 'APPROVED', workingDays: 3.5 },
+        { status: 'PENDING', workingDays: 2.5 },
       ],
     });
 
     await expect(service.getUserBalance('user-id')).resolves.toEqual({
       allowance: 20,
-      used: 7,
-      pending: 2,
-      available: 11,
+      used: 7.5,
+      pending: 2.5,
+      available: 10,
     });
 
     expect(findUnique).toHaveBeenCalledWith({

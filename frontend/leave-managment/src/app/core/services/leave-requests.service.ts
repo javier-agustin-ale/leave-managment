@@ -13,6 +13,8 @@ export interface CreateLeaveRequestPayload {
   type: LeaveType;
   startDate: string;
   endDate: string;
+  startAfternoon?: boolean;
+  endMorning?: boolean;
   reason?: string;
   backupTeamLeaderId?: string;
 }
