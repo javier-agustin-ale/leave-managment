@@ -6,6 +6,7 @@ import {
   IsEnum,
   IsOptional,
   IsString,
+  IsUUID,
   ValidateIf,
 } from 'class-validator';
 
@@ -36,4 +37,9 @@ export class CreateLeaveRequestDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()
   reason?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsUUID()
+  backupTeamLeaderId?: string;
 }

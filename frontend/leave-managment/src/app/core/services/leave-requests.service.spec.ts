@@ -52,6 +52,16 @@ describe('LeaveRequestsService', () => {
     request.flush([]);
   });
 
+  it('gets eligible backup reviewers', () => {
+    service.getBackupReviewers().subscribe();
+    const request = httpTestingController.expectOne(
+      `${endpoint}/backup-reviewers`,
+    );
+
+    expect(request.request.method).toBe('GET');
+    request.flush([{ id: 'leader-id', fullName: 'Team Leader' }]);
+  });
+
   it('reviews a request through the expected endpoint', () => {
     const payload = {
       status: 'REJECTED' as const,
@@ -74,6 +84,7 @@ describe('LeaveRequestsService', () => {
       startDate: '2026-12-14',
       endDate: '2026-12-18',
       reason: 'Family trip',
+      backupTeamLeaderId: 'backup-leader-id',
     };
 
     service.createRequest(payload).subscribe();

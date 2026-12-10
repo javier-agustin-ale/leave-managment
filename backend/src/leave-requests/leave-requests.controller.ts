@@ -56,6 +56,13 @@ export class LeaveRequestsController {
     return this.leaveRequestsService.createLeaveRequest(user.id, dto);
   }
 
+  @Get('backup-reviewers')
+  @ApiOperation({ summary: 'List eligible backup team leaders for the current user' })
+  @ApiOkResponse({ description: 'Active team leaders eligible for request review' })
+  getBackupReviewers(@CurrentUser() user: AuthenticatedUser) {
+    return this.leaveRequestsService.getBackupReviewers(user.id);
+  }
+
   @Patch(':id/cancel')
   @ApiOperation({ summary: 'Cancel a pending leave request' })
   @ApiOkResponse({ description: 'The cancelled leave request' })
