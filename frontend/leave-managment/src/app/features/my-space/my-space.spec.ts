@@ -74,13 +74,19 @@ describe('MySpace request calendar', () => {
     return fixture;
   }
 
-  function openRequestModal(fixture: ReturnType<typeof createPage>): void {
+  function openRequestModal(
+    fixture: ReturnType<typeof createPage>,
+    backupReviewers: Array<{ id: string; fullName: string }> = [],
+  ): void {
     const requestButton = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
     ).find((button) => button.textContent?.includes('Request Leave'));
     expect(requestButton).toBeDefined();
     requestButton?.click();
     fixture.detectChanges();
+    httpTestingController
+      .expectOne(`${leaveEndpoint}/backup-reviewers`)
+      .flush(backupReviewers);
   }
 
   function loadHolidays(year: number, dates: string[] = []): void {
@@ -517,5 +523,69 @@ describe('MySpace request calendar', () => {
 
     clickDate(fixture, `${currentYear + 1}-01-02`);
     expect(submitButton(fixture).disabled).toBe(false);
+  });
+
+  it('submits a selected backup reviewer with a calendar leave request', () => {
+    const fixture = createPage();
+    openRequestModal(fixture, [
+      { id: 'backup-leader-id', fullName: 'Backup Leader' },
+    ]);
+
+    const year = new Date().getUTCFullYear();
+    loadHolidays(year);
+    fixture.detectChanges();
+
+    const date = firstMondayOfCurrentMonth();
+    clickDate(fixture, date);
+    const backupReviewer = fixture.nativeElement.querySelector(
+      '#backupTeamLeaderId',
+    ) as HTMLSelectElement;
+    backupReviewer.value = 'backup-leader-id';
+    backupReviewer.dispatchEvent(new Event('input', { bubbles: true }));
+    backupReviewer.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+
+    const submitButton = fixture.nativeElement.querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement;
+    submitButton.click();
+    fixture.detectChanges();
+    const createRequest = httpTestingController.expectOne(leaveEndpoint);
+    expect(createRequest.request.body).toEqual({
+      type: 'VACATION',
+      startDate: date,
+      endDate: date,
+      startAfternoon: false,
+      endMorning: false,
+      backupTeamLeaderId: 'backup-leader-id',
+    });
+    createRequest.flush({});
+    flushRefresh(fixture);
+  });
+
+  it('shows who decided a request in the employee history', () => {
+    const fixture = createPage([
+      {
+        id: 'request-id',
+        userId: 'employee-id',
+        type: 'VACATION',
+        startDate: '2026-12-14T00:00:00.000Z',
+        endDate: '2026-12-14T00:00:00.000Z',
+        startAfternoon: false,
+        endMorning: false,
+        workingDays: 1,
+        reason: null,
+        reviewerComment: 'Approved',
+        reviewer: { id: 'leader-id', fullName: 'Avery Leader' },
+        status: 'APPROVED',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-02T00:00:00.000Z',
+      },
+    ]);
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Decision by: Avery Leader',
+    );
+    expect(fixture.nativeElement.textContent).toContain('Reviewer: Approved');
   });
 });
