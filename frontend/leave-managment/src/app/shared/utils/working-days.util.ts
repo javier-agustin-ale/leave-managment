@@ -1,14 +1,22 @@
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
+export interface PartialDayBoundaries {
+  startAfternoon?: boolean;
+  endMorning?: boolean;
+}
+
+export function formatWorkingDaysLabel(workingDays: number): string {
+  const unit = workingDays === 0.5 || workingDays === 1 ? 'day' : 'days';
+  return `${workingDays} working ${unit}`;
+}
+
 export function calculateWorkingDays(
   startDate: string,
   endDate: string,
   holidayDates: Set<string> = new Set(),
+  partialDays: PartialDayBoundaries = {},
 ): number {
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(endDate)
-  ) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
     return 0;
   }
 
@@ -29,7 +37,10 @@ export function calculateWorkingDays(
     const weekday = new Date(day).getUTCDay();
     const date = new Date(day).toISOString().slice(0, 10);
     if (weekday !== 0 && weekday !== 6 && !holidayDates.has(date)) {
-      workingDays += 1;
+      const isPartialBoundary =
+        (date === startDate && partialDays.startAfternoon) ||
+        (date === endDate && partialDays.endMorning);
+      workingDays += isPartialBoundary ? 0.5 : 1;
     }
   }
 

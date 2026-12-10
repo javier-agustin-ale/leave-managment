@@ -1,6 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { LeaveType } from '@prisma/client';
-import { IsDateString, IsEnum, IsString, ValidateIf } from 'class-validator';
+import {
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  ValidateIf,
+} from 'class-validator';
 
 export class CreateLeaveRequestDto {
   @ApiProperty({ enum: LeaveType, enumName: 'LeaveType' })
@@ -14,6 +21,16 @@ export class CreateLeaveRequestDto {
   @ApiProperty({ format: 'date-time' })
   @IsDateString()
   endDate!: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  startAfternoon?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  endMorning?: boolean;
 
   @ApiPropertyOptional()
   @ValidateIf((_object, value: unknown) => value !== undefined)

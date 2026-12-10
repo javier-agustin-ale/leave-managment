@@ -63,4 +63,34 @@ describe('calculateWorkingDays', () => {
       ),
     ).toBe(1);
   });
+
+  it('deducts half a day for each working-day boundary selected', () => {
+    expect(
+      calculateWorkingDays(
+        new Date('2026-03-09T00:00:00.000Z'),
+        new Date('2026-03-11T00:00:00.000Z'),
+        new Set(),
+        { startAfternoon: true, endMorning: true },
+      ),
+    ).toBe(2);
+  });
+
+  it('does not deduct a half day for a weekend or public-holiday boundary', () => {
+    expect(
+      calculateWorkingDays(
+        new Date('2026-03-06T00:00:00.000Z'),
+        new Date('2026-03-08T00:00:00.000Z'),
+        new Set(),
+        { startAfternoon: true, endMorning: true },
+      ),
+    ).toBe(0.5);
+    expect(
+      calculateWorkingDays(
+        new Date('2026-03-09T00:00:00.000Z'),
+        new Date('2026-03-09T00:00:00.000Z'),
+        new Set(['2026-03-09']),
+        { startAfternoon: true },
+      ),
+    ).toBe(0);
+  });
 });
