@@ -67,6 +67,8 @@ function makeAvailability(
             type: 'VACATION',
             startDate: `${year}-${month}-10T00:00:00.000Z`,
             endDate: `${year}-${month}-14T00:00:00.000Z`,
+            startAfternoon: false,
+            endMorning: false,
             workingDays: 3,
             reason: null,
             status: 'APPROVED',
@@ -317,6 +319,37 @@ describe('AdminAvailability', () => {
     expect(fixture.nativeElement.textContent).toContain('Morgan Absent');
     expect(fixture.nativeElement.textContent).not.toContain('Jordan Present');
     httpTestingController.expectNone((request) => request.url === `${endpoint}/availability`);
+  });
+
+  it('renders half-day leave endpoints and labels the fractional working-day total', () => {
+    const fixture = TestBed.createComponent(AdminAvailability);
+    fixture.detectChanges();
+    flushInitialHolidayCalls(httpTestingController);
+    const person = makeAvailability('half-day-id', 'Morgan Halfday', 'ABSENT');
+    const leave = person.leaveRequests.at(0);
+    if (!leave) {
+      throw new Error('Expected the availability fixture to include a leave request');
+    }
+    leave.startAfternoon = true;
+    leave.endMorning = true;
+    leave.workingDays = 2;
+
+    httpTestingController
+      .expectOne((request) => request.url === `${endpoint}/availability`)
+      .flush([person]);
+    httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
+    fixture.detectChanges();
+
+    const vacationBar = fixture.nativeElement.querySelector(
+      '[aria-label^="Vacation,"]',
+    ) as HTMLElement;
+    const fill = vacationBar.querySelector(
+      'span.absolute.inset-0.rounded-full.border',
+    ) as HTMLSpanElement;
+    expect(fill.style.maskImage).toContain('10.0000%');
+    expect(fill.style.maskImage).toContain('90.0000%');
+    expect(vacationBar.getAttribute('aria-label')).toContain('2 working days');
+    expect(vacationBar.querySelector('[role="tooltip"]')?.textContent).toContain('2 working days');
   });
 
   it('shows an empty state when no employees match the active filters', () => {

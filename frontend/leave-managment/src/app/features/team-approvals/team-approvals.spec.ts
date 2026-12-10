@@ -1,15 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
-import {
-  HttpTestingController,
-  provideHttpClientTesting,
-} from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../environments/environment';
 import { LeaveRequest } from '../../core/models/models';
 import { TeamApprovals } from './team-approvals';
 
-function makeRequest(id: string, fullName: string): LeaveRequest {
+function makeRequest(id: string, fullName: string, workingDays = 5): LeaveRequest {
   return {
     id,
     userId: `user-${id}`,
@@ -21,7 +18,9 @@ function makeRequest(id: string, fullName: string): LeaveRequest {
     type: 'VACATION',
     startDate: '2026-12-14',
     endDate: '2026-12-18',
-    workingDays: 5,
+    startAfternoon: false,
+    endMorning: false,
+    workingDays,
     reason: 'Family trip',
     reviewerComment: null,
     status: 'PENDING',
@@ -51,9 +50,7 @@ describe('TeamApprovals', () => {
 
     const endpoint = `${environment.apiUrl}/leave-requests/team-pending`;
     expect(
-      fixture.nativeElement.querySelector(
-        '[aria-label="Loading pending requests"]',
-      ),
+      fixture.nativeElement.querySelector('[aria-label="Loading pending requests"]'),
     ).not.toBeNull();
 
     const initialRequest = httpTestingController.expectOne(endpoint);
@@ -61,30 +58,25 @@ describe('TeamApprovals', () => {
     initialRequest.flush([]);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('h1').textContent).toContain(
-      'Team Approvals',
-    );
+    expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Team Approvals');
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Team approval summary"]')
-        .textContent,
+      fixture.nativeElement.querySelector('[aria-label="Team approval summary"]').textContent,
     ).toContain('0');
     expect(
-      fixture.nativeElement.querySelector('[aria-label="No pending requests"]')
-        .textContent,
+      fixture.nativeElement.querySelector('[aria-label="No pending requests"]').textContent,
     ).toContain('All caught up!');
 
     fixture.nativeElement.querySelector('button').click();
     const refreshRequest = httpTestingController.expectOne(endpoint);
     expect(refreshRequest.request.method).toBe('GET');
     refreshRequest.flush([
-      makeRequest('request-1', 'Ada Lovelace'),
+      makeRequest('request-1', 'Ada Lovelace', 0.5),
       makeRequest('request-2', 'Grace Hopper'),
     ]);
     fixture.detectChanges();
 
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Team approval summary"]')
-        .textContent,
+      fixture.nativeElement.querySelector('[aria-label="Team approval summary"]').textContent,
     ).toContain('2');
     const requestCard = fixture.nativeElement.querySelector(
       '[aria-label="Pending team requests"] article',
@@ -93,25 +85,21 @@ describe('TeamApprovals', () => {
     expect(requestCard.textContent).toContain('ada.lovelace@example.com');
     expect(requestCard.textContent).toContain('Vacation');
     expect(requestCard.textContent).toContain('Dec 14, 2026');
-    expect(requestCard.textContent).toContain('5 working days');
+    expect(requestCard.textContent).toContain('0.5 working day');
     expect(requestCard.textContent).toContain('Family trip');
     expect(requestCard.textContent).toContain('Submitted Nov 20, 2026');
     expect(
-      fixture.nativeElement.querySelector(
-        '[aria-label="Reject request from Ada Lovelace"]',
-      ),
+      fixture.nativeElement.querySelector('[aria-label="Reject request from Ada Lovelace"]'),
     ).not.toBeNull();
 
-    fixture.nativeElement
-      .querySelector('[aria-label="Approve request from Ada Lovelace"]')
-      .click();
+    fixture.nativeElement.querySelector('[aria-label="Approve request from Ada Lovelace"]').click();
     fixture.detectChanges();
 
     const dialog = fixture.nativeElement.querySelector('[role="dialog"]');
     expect(dialog.textContent).toContain('Ada Lovelace');
     expect(dialog.textContent).toContain('Vacation');
     expect(dialog.textContent).toContain('Dec 14, 2026');
-    expect(dialog.textContent).toContain('5 working days');
+    expect(dialog.textContent).toContain('0.5 working day');
     const comment = dialog.querySelector('textarea');
     comment.value = '  Coverage is available.  ';
     comment.dispatchEvent(new Event('input', { bubbles: true }));
@@ -131,12 +119,10 @@ describe('TeamApprovals', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Request approved');
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Pending team requests"]')
-        .textContent,
+      fixture.nativeElement.querySelector('[aria-label="Pending team requests"]').textContent,
     ).not.toContain('Ada Lovelace');
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Team approval summary"]')
-        .textContent,
+      fixture.nativeElement.querySelector('[aria-label="Team approval summary"]').textContent,
     ).toContain('1');
   });
 
@@ -148,13 +134,9 @@ describe('TeamApprovals', () => {
       .flush([makeRequest('request-1', 'Ada Lovelace')]);
     fixture.detectChanges();
 
-    fixture.nativeElement
-      .querySelector('[aria-label="Reject request from Ada Lovelace"]')
-      .click();
+    fixture.nativeElement.querySelector('[aria-label="Reject request from Ada Lovelace"]').click();
     fixture.detectChanges();
-    fixture.nativeElement
-      .querySelector('[aria-label="Confirm rejection"]')
-      .click();
+    fixture.nativeElement.querySelector('[aria-label="Confirm rejection"]').click();
 
     const reviewRequest = httpTestingController.expectOne(
       `${environment.apiUrl}/leave-requests/request-1/review`,
@@ -171,8 +153,7 @@ describe('TeamApprovals', () => {
       'Only pending leave requests can be reviewed',
     );
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Pending team requests"]')
-        .textContent,
+      fixture.nativeElement.querySelector('[aria-label="Pending team requests"]').textContent,
     ).toContain('Ada Lovelace');
   });
 });

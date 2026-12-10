@@ -87,6 +87,8 @@ describe('UsersService', () => {
           type: 'VACATION',
           startDate: new Date('2026-03-10T00:00:00.000Z'),
           endDate: new Date('2026-03-11T00:00:00.000Z'),
+          startAfternoon: false,
+          endMorning: false,
           workingDays: 2,
           reason: null,
           status: 'APPROVED',

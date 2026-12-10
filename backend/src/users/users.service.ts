@@ -38,6 +38,8 @@ const availabilityUserSelect = {
       type: true,
       startDate: true,
       endDate: true,
+      startAfternoon: true,
+      endMorning: true,
       workingDays: true,
       reason: true,
       status: true,

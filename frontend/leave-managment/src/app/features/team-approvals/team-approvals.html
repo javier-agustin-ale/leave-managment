@@ -41,9 +41,7 @@
   <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
     <div>
       <p class="text-sm font-semibold text-indigo-600">Team workspace</p>
-      <h1 class="mt-1 text-3xl font-bold tracking-tight text-slate-950">
-        Team Approvals
-      </h1>
+      <h1 class="mt-1 text-3xl font-bold tracking-tight text-slate-950">Team Approvals</h1>
       <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
         Review and manage time-off requests from your direct reports
       </p>
@@ -104,13 +102,7 @@
         aria-hidden="true"
       >
         <svg viewBox="0 0 24 24" fill="none" class="size-6">
-          <circle
-            cx="12"
-            cy="12"
-            r="8.25"
-            stroke="currentColor"
-            stroke-width="1.7"
-          />
+          <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.7" />
           <path
             d="M12 7.5v5l3 1.75"
             stroke="currentColor"
@@ -139,11 +131,7 @@
   </section>
 
   @if (isLoading() && pendingRequests() === null) {
-    <section
-      aria-label="Loading pending requests"
-      aria-busy="true"
-      class="space-y-4"
-    >
+    <section aria-label="Loading pending requests" aria-busy="true" class="space-y-4">
       @for (card of [1, 2, 3]; track card) {
         <article
           class="animate-pulse rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6"
@@ -187,21 +175,13 @@
               stroke-linecap="round"
               stroke-linejoin="round"
             />
-            <circle
-              cx="12"
-              cy="12"
-              r="9"
-              stroke="currentColor"
-              stroke-width="1.6"
-            />
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6" />
           </svg>
         </span>
-        <h2 class="mt-5 text-lg font-bold tracking-tight text-slate-950">
-          All caught up!
-        </h2>
+        <h2 class="mt-5 text-lg font-bold tracking-tight text-slate-950">All caught up!</h2>
         <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600">
-          There are no pending time-off requests from your team members. New
-          requests will show up here when they need your review.
+          There are no pending time-off requests from your team members. New requests will show up
+          here when they need your review.
         </p>
       </section>
     } @else {
@@ -260,10 +240,7 @@
                 <span
                   class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"
                 >
-                  {{ request.workingDays }}
-                  {{
-                    request.workingDays === 1 ? 'working day' : 'working days'
-                  }}
+                  {{ formatWorkingDaysLabel(request.workingDays) }}
                 </span>
               </div>
             </div>
@@ -287,8 +264,7 @@
               <button
                 type="button"
                 [attr.aria-label]="
-                  'Reject request from ' +
-                  (request.user?.fullName ?? 'team member')
+                  'Reject request from ' + (request.user?.fullName ?? 'team member')
                 "
                 class="inline-flex min-h-10 items-center justify-center rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
                 [disabled]="isLoading() || isSubmittingReview()"
@@ -299,8 +275,7 @@
               <button
                 type="button"
                 [attr.aria-label]="
-                  'Approve request from ' +
-                  (request.user?.fullName ?? 'team member')
+                  'Approve request from ' + (request.user?.fullName ?? 'team member')
                 "
                 class="inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-600 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:border-emerald-700 hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
                 [disabled]="isLoading() || isSubmittingReview()"
@@ -330,7 +305,9 @@
         tabindex="-1"
         (click)="$event.stopPropagation()"
       >
-        <header class="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+        <header
+          class="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6"
+        >
           <div>
             <p class="text-sm font-semibold text-indigo-600">Team request</p>
             <h2
@@ -372,8 +349,7 @@
             }
             this time-off request from
             <span class="font-semibold text-slate-900">
-              {{ review.request.user?.fullName ?? 'Team member' }}
-            </span>.
+              {{ review.request.user?.fullName ?? 'Team member' }} </span>.
           </p>
 
           <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -394,26 +370,20 @@
               </span>
             </div>
             <div class="mt-4 flex flex-wrap items-center gap-2 text-sm">
-              <span class="rounded-full bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200">
+              <span
+                class="rounded-full bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200"
+              >
                 {{ review.request.startDate | date: 'MMM d, y' }} –
                 {{ review.request.endDate | date: 'MMM d, y' }}
               </span>
               <span class="rounded-full bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700">
-                {{ review.request.workingDays }}
-                {{
-                  review.request.workingDays === 1
-                    ? 'working day'
-                    : 'working days'
-                }}
+                {{ formatWorkingDaysLabel(review.request.workingDays) }}
               </span>
             </div>
           </div>
 
           <form (submit)="confirmReview($event)">
-            <label
-              for="reviewer-comment"
-              class="mb-2 block text-sm font-semibold text-slate-700"
-            >
+            <label for="reviewer-comment" class="mb-2 block text-sm font-semibold text-slate-700">
               Note for the employee
               <span class="font-normal text-slate-400">(optional)</span>
             </label>
@@ -435,7 +405,9 @@
               </div>
             }
 
-            <footer class="mt-6 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+            <footer
+              class="mt-6 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end"
+            >
               <button
                 type="button"
                 class="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"

@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { LeaveStatus, LeaveType } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
@@ -12,7 +9,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 describe('LeaveRequestsService workflows', () => {
   const findMany = vi.fn();
-  const findFirst = vi.fn();
   const findUniqueUser = vi.fn();
   const findUniqueRequest = vi.fn();
   const create = vi.fn();
@@ -22,19 +18,22 @@ describe('LeaveRequestsService workflows', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    findMany.mockResolvedValue([]);
     getPublicHolidays.mockResolvedValue([]);
-    service = new LeaveRequestsService({
-      user: { findUnique: findUniqueUser },
-      leaveRequest: {
-        findMany,
-        findFirst,
-        findUnique: findUniqueRequest,
-        create,
-        update,
-      },
-    } as unknown as PrismaService, {
-      getPublicHolidays,
-    } as unknown as HolidaysService);
+    service = new LeaveRequestsService(
+      {
+        user: { findUnique: findUniqueUser },
+        leaveRequest: {
+          findMany,
+          findUnique: findUniqueRequest,
+          create,
+          update,
+        },
+      } as unknown as PrismaService,
+      {
+        getPublicHolidays,
+      } as unknown as HolidaysService,
+    );
   });
 
   it('creates a vacation request with calculated working days', async () => {
@@ -42,13 +41,14 @@ describe('LeaveRequestsService workflows', () => {
       type: LeaveType.VACATION,
       startDate: '2026-03-09',
       endDate: '2026-03-11',
+      startAfternoon: true,
+      endMorning: true,
       reason: 'Travel',
     };
     const request = { id: 'request-id', workingDays: 3 };
     getPublicHolidays.mockResolvedValue([
       { date: '2026-03-10', localName: 'Holiday', name: 'Holiday' },
     ]);
-    findFirst.mockResolvedValue(null);
     findUniqueUser.mockResolvedValue({
       annualVacationAllowance: 20,
       leaveRequests: [],
@@ -59,13 +59,19 @@ describe('LeaveRequestsService workflows', () => {
       request,
     );
 
-    expect(findFirst).toHaveBeenCalledWith(
+    expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
           startDate: { lte: new Date('2026-03-11T00:00:00.000Z') },
           endDate: { gte: new Date('2026-03-09T00:00:00.000Z') },
         }),
+        select: {
+          startDate: true,
+          endDate: true,
+          startAfternoon: true,
+          endMorning: true,
+        },
       }),
     );
     expect(create).toHaveBeenCalledWith({
@@ -74,10 +80,96 @@ describe('LeaveRequestsService workflows', () => {
         type: LeaveType.VACATION,
         startDate: new Date('2026-03-09T00:00:00.000Z'),
         endDate: new Date('2026-03-11T00:00:00.000Z'),
-        workingDays: 2,
+        startAfternoon: true,
+        endMorning: true,
+        workingDays: 1,
         reason: 'Travel',
       },
     });
+  });
+
+  it('creates a single-day half-day request without requiring vacation balance', async () => {
+    findMany.mockResolvedValue([
+      {
+        startDate: new Date('2026-03-09T00:00:00.000Z'),
+        endDate: new Date('2026-03-09T00:00:00.000Z'),
+        startAfternoon: true,
+        endMorning: false,
+      },
+    ]);
+    create.mockResolvedValue({ id: 'request-id', workingDays: 0.5 });
+
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.SICK,
+        startDate: '2026-03-09',
+        endDate: '2026-03-09',
+        endMorning: true,
+      }),
+    ).resolves.toEqual({ id: 'request-id', workingDays: 0.5 });
+
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-id',
+        type: LeaveType.SICK,
+        startDate: new Date('2026-03-09T00:00:00.000Z'),
+        endDate: new Date('2026-03-09T00:00:00.000Z'),
+        startAfternoon: false,
+        endMorning: true,
+        workingDays: 0.5,
+        reason: undefined,
+      },
+    });
+    expect(findUniqueUser).not.toHaveBeenCalled();
+  });
+
+  it('allows an afternoon request when the existing request covers only the morning', async () => {
+    findMany.mockResolvedValue([
+      {
+        startDate: new Date('2026-03-09T00:00:00.000Z'),
+        endDate: new Date('2026-03-09T00:00:00.000Z'),
+        startAfternoon: false,
+        endMorning: true,
+      },
+    ]);
+    create.mockResolvedValue({ id: 'request-id', workingDays: 0.5 });
+
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.SICK,
+        startDate: '2026-03-09',
+        endDate: '2026-03-09',
+        startAfternoon: true,
+      }),
+    ).resolves.toEqual({ id: 'request-id', workingDays: 0.5 });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        startAfternoon: true,
+        endMorning: false,
+        workingDays: 0.5,
+      }),
+    });
+  });
+
+  it('rejects a request for the same half of a day that is already covered', async () => {
+    findMany.mockResolvedValue([
+      {
+        startDate: new Date('2026-03-09T00:00:00.000Z'),
+        endDate: new Date('2026-03-09T00:00:00.000Z'),
+        startAfternoon: true,
+        endMorning: false,
+      },
+    ]);
+
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.SICK,
+        startDate: '2026-03-09',
+        endDate: '2026-03-09',
+        startAfternoon: true,
+      }),
+    ).rejects.toThrow('overlaps an existing pending or approved request');
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('rejects invalid date ranges, weekends, overlaps, and insufficient balance', async () => {
@@ -101,15 +193,34 @@ describe('LeaveRequestsService workflows', () => {
         endDate: '2026-03-08',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(findFirst).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.PERSONAL,
+        startDate: '2026-03-09',
+        endDate: '2026-03-09',
+        startAfternoon: true,
+        endMorning: true,
+      }),
+    ).rejects.toThrow(
+      'A single-day leave request can select either morning or afternoon, not both',
+    );
+    expect(findMany).not.toHaveBeenCalled();
 
-    findFirst.mockResolvedValue({ id: 'overlapping-request' });
+    findMany.mockResolvedValue([
+      {
+        startDate: new Date('2026-03-09T00:00:00.000Z'),
+        endDate: new Date('2026-03-09T00:00:00.000Z'),
+        startAfternoon: false,
+        endMorning: false,
+      },
+    ]);
     await expect(
       service.createLeaveRequest('user-id', validDto),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(create).not.toHaveBeenCalled();
 
-    findFirst.mockResolvedValue(null);
+    findMany.mockResolvedValue([]);
     findUniqueUser.mockResolvedValue({
       annualVacationAllowance: 1,
       leaveRequests: [],
