@@ -228,7 +228,12 @@
                       Reviewer: {{ request.reviewerComment }}
                     </p>
                   }
-                  @if (!request.reason && !request.reviewerComment) {
+                  @if (request.reviewer) {
+                    <p class="mt-1 whitespace-normal text-xs font-medium leading-5 text-slate-600">
+                      Decision by: {{ request.reviewer.fullName }}
+                    </p>
+                  }
+                  @if (!request.reason && !request.reviewerComment && !request.reviewer) {
                     <span class="text-slate-400">—</span>
                   }
                 </td>
@@ -455,6 +460,39 @@
             </div>
           }
         }
+
+        <div>
+          <label for="backupTeamLeaderId" class="mb-2 block text-sm font-semibold text-slate-700">
+            Additional reviewer <span class="font-normal text-slate-400">(optional)</span>
+          </label>
+          <select
+            id="backupTeamLeaderId"
+            [formField]="requestForm.backupTeamLeaderId"
+            class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
+          >
+            <option value="">No additional reviewer</option>
+            @for (reviewer of backupReviewers(); track reviewer.id) {
+              <option [value]="reviewer.id">{{ reviewer.fullName }}</option>
+            }
+          </select>
+          <p class="mt-1.5 text-xs leading-5 text-slate-500">
+            Your assigned team leader and this reviewer can decide. The first decision is final.
+          </p>
+          @if (isBackupReviewersLoading()) {
+            <p class="mt-1.5 text-xs text-slate-500" role="status">Loading eligible team leaders…</p>
+          }
+          @if (backupReviewersError(); as message) {
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700" role="alert">
+              <p>{{ message }}</p>
+              <button type="button" class="font-semibold underline" (click)="retryBackupReviewers()">
+                Try again
+              </button>
+            </div>
+          }
+          @if (!isBackupReviewersLoading() && !backupReviewersError() && backupReviewers().length === 0) {
+            <p class="mt-1.5 text-xs text-slate-500">No other active team leaders are available.</p>
+          }
+        </div>
 
         <div>
           <label for="reason" class="mb-2 block text-sm font-semibold text-slate-700">

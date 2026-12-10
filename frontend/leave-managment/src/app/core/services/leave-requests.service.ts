@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import {
   LeaveRequest,
   LeaveType,
+  TeamLeaderSummary,
   VacationBalance,
 } from '../models/models';
 
@@ -13,6 +14,7 @@ export interface CreateLeaveRequestPayload {
   startDate: string;
   endDate: string;
   reason?: string;
+  backupTeamLeaderId?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -26,6 +28,12 @@ export class LeaveRequestsService {
 
   getMyRequests(): Observable<LeaveRequest[]> {
     return this.http.get<LeaveRequest[]>(`${this.endpoint}/my-requests`);
+  }
+
+  getBackupReviewers(): Observable<TeamLeaderSummary[]> {
+    return this.http.get<TeamLeaderSummary[]>(
+      `${this.endpoint}/backup-reviewers`,
+    );
   }
 
   getTeamPendingRequests(): Observable<LeaveRequest[]> {

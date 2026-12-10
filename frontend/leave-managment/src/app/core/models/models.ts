@@ -12,6 +12,8 @@ export interface User {
   fullName: string;
   role: Role;
   teamLeaderId: string | null;
+  backupTeamLeaderId?: string | null;
+  reviewerId?: string | null;
   annualVacationAllowance: number;
   isActive?: boolean;
   teamLeader?: TeamLeaderSummary | null;
@@ -36,6 +38,7 @@ export interface LeaveRequest {
   workingDays: number;
   reason: string | null;
   reviewerComment: string | null;
+  reviewer?: TeamLeaderSummary | null;
   status: LeaveStatus;
   createdAt: string;
   updatedAt: string;

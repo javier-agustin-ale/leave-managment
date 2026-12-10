@@ -45,22 +45,31 @@ model User {
   teamLeaderId            String?        @db.Uuid
   teamLeader              User?          @relation("TeamMembers", fields: [teamLeaderId], references: [id], onDelete: SetNull)
   teamMembers             User[]         @relation("TeamMembers")
+  backupReviewedRequests  LeaveRequest[] @relation("BackupReviewRequests")
+  reviewedLeaveRequests   LeaveRequest[] @relation("LeaveRequestReviewer")
   leaveRequests           LeaveRequest[]
   createdAt               DateTime       @default(now())
   updatedAt               DateTime       @updatedAt
 }
 
 model LeaveRequest {
-  id              String      @id @default(uuid()) @db.Uuid
-  userId          String      @db.Uuid
-  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type            LeaveType
-  startDate       DateTime
-  endDate         DateTime
-  workingDays     Int
-  reason          String?
-  reviewerComment String?
-  status          LeaveStatus @default(PENDING)
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                 String      @id @default(uuid()) @db.Uuid
+  userId             String      @db.Uuid
+  user               User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  backupTeamLeaderId String?     @db.Uuid
+  backupTeamLeader   User?       @relation("BackupReviewRequests", fields: [backupTeamLeaderId], references: [id], onDelete: SetNull)
+  reviewerId         String?     @db.Uuid
+  reviewer           User?       @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  type               LeaveType
+  startDate          DateTime
+  endDate            DateTime
+  workingDays        Int
+  reason             String?
+  reviewerComment    String?
+  status             LeaveStatus @default(PENDING)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@index([backupTeamLeaderId])
+  @@index([reviewerId])
 }

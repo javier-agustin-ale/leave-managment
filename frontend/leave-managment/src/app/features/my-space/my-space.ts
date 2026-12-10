@@ -8,7 +8,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { FormField, form, required } from '@angular/forms/signals';
+import { FormField, disabled, form, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import {
   CreateLeaveRequestPayload,
@@ -21,6 +21,7 @@ import {
 import {
   LeaveRequest,
   LeaveStatus,
+  TeamLeaderSummary,
   LeaveType,
   VacationBalance,
 } from '../../core/models/models';
@@ -31,6 +32,7 @@ interface LeaveRequestDraft {
   startDate: string;
   endDate: string;
   reason: string;
+  backupTeamLeaderId: string;
 }
 
 const EMPTY_DRAFT: LeaveRequestDraft = {
@@ -38,6 +40,7 @@ const EMPTY_DRAFT: LeaveRequestDraft = {
   startDate: '',
   endDate: '',
   reason: '',
+  backupTeamLeaderId: '',
 };
 
 @Component({
@@ -60,6 +63,9 @@ export class MySpace {
   protected readonly isRequestModalOpen = signal(false);
   protected readonly isSubmitting = signal(false);
   protected readonly submitError = signal<string | null>(null);
+  protected readonly backupReviewers = signal<TeamLeaderSummary[]>([]);
+  protected readonly isBackupReviewersLoading = signal(false);
+  protected readonly backupReviewersError = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
   protected readonly cancellingRequestId = signal<string | null>(null);
   protected readonly confirmingRequestId = signal<string | null>(null);
@@ -73,6 +79,10 @@ export class MySpace {
   protected readonly requestForm = form(this.requestDraft, (path) => {
     required(path.startDate, { message: 'Choose a start date.' });
     required(path.endDate, { message: 'Choose an end date.' });
+    disabled(path.backupTeamLeaderId, {
+      when: () =>
+        this.isBackupReviewersLoading() || this.backupReviewers().length === 0,
+    });
   });
   protected readonly sortedRequests = computed(() =>
     [...this.requests()].sort(
@@ -154,7 +164,12 @@ export class MySpace {
   protected openRequestModal(): void {
     this.requestDraft.set({ ...EMPTY_DRAFT });
     this.submitError.set(null);
+    this.loadBackupReviewers();
     this.isRequestModalOpen.set(true);
+  }
+
+  protected retryBackupReviewers(): void {
+    this.loadBackupReviewers();
   }
 
   protected closeRequestModal(): void {
@@ -178,6 +193,9 @@ export class MySpace {
       startDate: draft.startDate,
       endDate: draft.endDate,
       ...(draft.reason.trim() ? { reason: draft.reason.trim() } : {}),
+      ...(draft.backupTeamLeaderId
+        ? { backupTeamLeaderId: draft.backupTeamLeaderId }
+        : {}),
     };
 
     this.submitError.set(null);
@@ -298,6 +316,20 @@ export class MySpace {
         next: (balance) => this.balance.set(balance),
         error: (error: unknown) => {
           this.balanceError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  private loadBackupReviewers(): void {
+    this.isBackupReviewersLoading.set(true);
+    this.backupReviewersError.set(null);
+    this.leaveRequestsService
+      .getBackupReviewers()
+      .pipe(finalize(() => this.isBackupReviewersLoading.set(false)))
+      .subscribe({
+        next: (reviewers) => this.backupReviewers.set(reviewers),
+        error: (error: unknown) => {
+          this.backupReviewersError.set(this.getErrorMessage(error));
         },
       });
   }

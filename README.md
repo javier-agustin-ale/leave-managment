@@ -10,10 +10,11 @@ A full-stack Leave Management System built with **Angular**, **NestJS**, **Prism
 * **Employee (`EMPLOYEE`):**
   * View real-time annual vacation balances broken down into **Available**, **Pending Approval**, and **Used** days.
   * Submit time-off requests (`Vacation`, `Personal`, `Sick`) with live working-day calculation (automatically excluding weekends) and balance validation.
-  * Track request history, view reviewer comments, and cancel pending requests.
+  * Optionally select an additional active team leader for an individual request; either assigned leader may decide, and request history shows who made the decision and any reviewer comment.
+  * Track request history and cancel pending requests.
 * **Team Leader (`TEAM_LEADER`):**
   * Includes all Employee capabilities.
-  * Dedicated **Team Approvals** inbox displaying pending requests from direct reports, with one-click Approve/Reject workflows and optional reviewer notes.
+  * Dedicated **Team Approvals** inbox displaying pending requests assigned to the leader as primary or backup reviewer, with one-click Approve/Reject workflows and optional reviewer notes.
 * **Administrator (`ADMINISTRATOR`):**
   * **User Management:** Create, edit, and deactivate employees and team leaders, assign reporting hierarchies (`teamLeaderId`), and customize annual vacation quotas.
   * **Company Availability Calendar:** Interactive monthly timeline matrix (Gantt view) showing organization-wide presence, approved leaves by category, and weekend shading—complete with filters by month, team leader, presence status, and employee name.

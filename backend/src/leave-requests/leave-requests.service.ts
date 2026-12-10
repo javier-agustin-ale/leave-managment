@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
+import { LeaveStatus, LeaveType, Prisma, Role } from '@prisma/client';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { calculateWorkingDays } from './utils/working-days.util.js';
@@ -16,6 +16,11 @@ export interface UserVacationBalance {
   used: number;
   pending: number;
   available: number;
+}
+
+export interface BackupReviewerOption {
+  id: string;
+  fullName: string;
 }
 
 @Injectable()
@@ -73,6 +78,7 @@ export class LeaveRequestsService {
   getMyRequests(userId: string) {
     return this.prisma.leaveRequest.findMany({
       where: { userId },
+      include: { reviewer: { select: { id: true, fullName: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -82,6 +88,9 @@ export class LeaveRequestsService {
     const endDate = new Date(dto.endDate);
     if (endDate < startDate) {
       throw new BadRequestException('endDate must be on or after startDate');
+    }
+    if (dto.backupTeamLeaderId) {
+      await this.validateBackupTeamLeader(userId, dto.backupTeamLeaderId);
     }
 
     const holidayDates = new Set<string>();
@@ -133,6 +142,9 @@ export class LeaveRequestsService {
         endDate,
         workingDays,
         reason: dto.reason,
+        ...(dto.backupTeamLeaderId
+          ? { backupTeamLeaderId: dto.backupTeamLeaderId }
+          : {}),
       },
     });
   }
@@ -162,11 +174,36 @@ export class LeaveRequestsService {
     });
   }
 
+  async getBackupReviewers(userId: string): Promise<BackupReviewerOption[]> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { teamLeaderId: true },
+    });
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+
+    return this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        role: Role.TEAM_LEADER,
+        id: {
+          notIn: [userId, ...(user.teamLeaderId ? [user.teamLeaderId] : [])],
+        },
+      },
+      select: { id: true, fullName: true },
+      orderBy: { fullName: 'asc' },
+    });
+  }
+
   getTeamPendingRequests(teamLeaderId: string) {
     return this.prisma.leaveRequest.findMany({
       where: {
         status: LeaveStatus.PENDING,
-        user: { is: { teamLeaderId } },
+        OR: [
+          { user: { is: { teamLeaderId } } },
+          { backupTeamLeaderId: teamLeaderId },
+        ],
       },
       include: {
         user: { select: { fullName: true, email: true } },
@@ -185,15 +222,19 @@ export class LeaveRequestsService {
       select: {
         id: true,
         status: true,
+        backupTeamLeaderId: true,
         user: { select: { teamLeaderId: true } },
       },
     });
     if (!request) {
       throw new NotFoundException(`Leave request ${requestId} not found`);
     }
-    if (request.user.teamLeaderId !== teamLeaderId) {
+    if (
+      request.user.teamLeaderId !== teamLeaderId &&
+      request.backupTeamLeaderId !== teamLeaderId
+    ) {
       throw new ForbiddenException(
-        'You can only review requests from your team members',
+        'You can only review requests assigned to you',
       );
     }
     if (request.status !== LeaveStatus.PENDING) {
@@ -202,12 +243,71 @@ export class LeaveRequestsService {
       );
     }
 
-    return this.prisma.leaveRequest.update({
-      where: { id: requestId },
+    const result = await this.prisma.leaveRequest.updateMany({
+      where: {
+        id: requestId,
+        status: LeaveStatus.PENDING,
+        OR: [
+          { user: { is: { teamLeaderId } } },
+          { backupTeamLeaderId: teamLeaderId },
+        ],
+      },
       data: {
         status: dto.status,
         reviewerComment: dto.reviewerComment,
+        reviewerId: teamLeaderId,
       },
     });
+    if (result.count !== 1) {
+      throw new BadRequestException(
+        'Only pending leave requests can be reviewed',
+      );
+    }
+
+    const reviewedRequest = await this.prisma.leaveRequest.findUnique({
+      where: { id: requestId },
+      include: { reviewer: { select: { id: true, fullName: true } } },
+    });
+    if (!reviewedRequest) {
+      throw new NotFoundException(`Leave request ${requestId} not found`);
+    }
+    return reviewedRequest;
+  }
+
+  private async validateBackupTeamLeader(
+    userId: string,
+    backupTeamLeaderId: string,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { teamLeaderId: true },
+    });
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    if (userId === backupTeamLeaderId) {
+      throw new BadRequestException(
+        'You cannot select yourself as an additional reviewer',
+      );
+    }
+    if (user.teamLeaderId === backupTeamLeaderId) {
+      throw new BadRequestException(
+        'Backup team leader must be different from your assigned team leader',
+      );
+    }
+
+    const backupTeamLeader = await this.prisma.user.findFirst({
+      where: {
+        id: backupTeamLeaderId,
+        role: Role.TEAM_LEADER,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    if (!backupTeamLeader) {
+      throw new BadRequestException(
+        'Backup reviewer must be an active team leader',
+      );
+    }
   }
 }

@@ -13,10 +13,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 describe('LeaveRequestsService workflows', () => {
   const findMany = vi.fn();
   const findFirst = vi.fn();
+  const findFirstUser = vi.fn();
   const findUniqueUser = vi.fn();
   const findUniqueRequest = vi.fn();
   const create = vi.fn();
   const update = vi.fn();
+  const updateMany = vi.fn();
   const getPublicHolidays = vi.fn();
   let service: LeaveRequestsService;
 
@@ -24,13 +26,14 @@ describe('LeaveRequestsService workflows', () => {
     vi.clearAllMocks();
     getPublicHolidays.mockResolvedValue([]);
     service = new LeaveRequestsService({
-      user: { findUnique: findUniqueUser },
+      user: { findUnique: findUniqueUser, findFirst: findFirstUser },
       leaveRequest: {
         findMany,
         findFirst,
         findUnique: findUniqueRequest,
         create,
         update,
+        updateMany,
       },
     } as unknown as PrismaService, {
       getPublicHolidays,
@@ -124,6 +127,53 @@ describe('LeaveRequestsService workflows', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('validates and stores a selected backup team leader', async () => {
+    findUniqueUser.mockResolvedValue({ teamLeaderId: 'primary-leader-id' });
+    findFirstUser.mockResolvedValue({ id: 'backup-leader-id' });
+    findFirst.mockResolvedValue(null);
+    create.mockResolvedValue({ id: 'request-id' });
+
+    await service.createLeaveRequest('user-id', {
+      type: LeaveType.PERSONAL,
+      startDate: '2026-03-09',
+      endDate: '2026-03-09',
+      backupTeamLeaderId: 'backup-leader-id',
+    });
+
+    expect(findFirstUser).toHaveBeenCalledWith({
+      where: {
+        id: 'backup-leader-id',
+        role: 'TEAM_LEADER',
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'user-id',
+        backupTeamLeaderId: 'backup-leader-id',
+      }),
+    });
+
+    findUniqueUser.mockResolvedValue({ teamLeaderId: 'primary-leader-id' });
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.PERSONAL,
+        startDate: '2026-03-10',
+        endDate: '2026-03-10',
+        backupTeamLeaderId: 'primary-leader-id',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.PERSONAL,
+        startDate: '2026-03-10',
+        endDate: '2026-03-10',
+        backupTeamLeaderId: 'user-id',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('cancels only the current user pending request', async () => {
     findUniqueRequest.mockResolvedValue({
       id: 'request-id',
@@ -156,33 +206,57 @@ describe('LeaveRequestsService workflows', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('returns pending requests only for the current team leader and reviews team requests', async () => {
+  it('lists requests for either leader and records the first authorized decision', async () => {
     findMany.mockResolvedValue([]);
     await service.getTeamPendingRequests('leader-id');
     expect(findMany).toHaveBeenCalledWith({
       where: {
         status: LeaveStatus.PENDING,
-        user: { is: { teamLeaderId: 'leader-id' } },
+        OR: [
+          { user: { is: { teamLeaderId: 'leader-id' } } },
+          { backupTeamLeaderId: 'leader-id' },
+        ],
       },
       include: { user: { select: { fullName: true, email: true } } },
       orderBy: { createdAt: 'desc' },
     });
 
-    findUniqueRequest.mockResolvedValue({
-      id: 'request-id',
-      status: LeaveStatus.PENDING,
-      user: { teamLeaderId: 'leader-id' },
-    });
+    findUniqueRequest
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.PENDING,
+        backupTeamLeaderId: 'backup-leader-id',
+        user: { teamLeaderId: 'leader-id' },
+      })
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.APPROVED,
+        reviewerId: 'backup-leader-id',
+        reviewer: { id: 'backup-leader-id', fullName: 'Backup Leader' },
+      });
+    updateMany.mockResolvedValue({ count: 1 });
     const review: ReviewLeaveRequestDto = {
       status: LeaveStatus.APPROVED,
       reviewerComment: 'Approved',
     };
-    await service.reviewLeaveRequest('request-id', 'leader-id', review);
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'request-id' },
+    await expect(
+      service.reviewLeaveRequest('request-id', 'backup-leader-id', review),
+    ).resolves.toMatchObject({
+      reviewer: { id: 'backup-leader-id', fullName: 'Backup Leader' },
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'request-id',
+        status: LeaveStatus.PENDING,
+        OR: [
+          { user: { is: { teamLeaderId: 'backup-leader-id' } } },
+          { backupTeamLeaderId: 'backup-leader-id' },
+        ],
+      },
       data: {
         status: LeaveStatus.APPROVED,
         reviewerComment: 'Approved',
+        reviewerId: 'backup-leader-id',
       },
     });
 
@@ -190,9 +264,22 @@ describe('LeaveRequestsService workflows', () => {
       id: 'request-id',
       status: LeaveStatus.PENDING,
       user: { teamLeaderId: 'other-leader' },
+      backupTeamLeaderId: 'different-backup-id',
     });
     await expect(
       service.reviewLeaveRequest('request-id', 'leader-id', review),
     ).rejects.toBeInstanceOf(ForbiddenException);
+
+    findUniqueRequest.mockResolvedValue({
+      id: 'request-id',
+      status: LeaveStatus.PENDING,
+      user: { teamLeaderId: 'leader-id' },
+      backupTeamLeaderId: 'backup-leader-id',
+    });
+    updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      service.reviewLeaveRequest('request-id', 'backup-leader-id', review),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(updateMany).toHaveBeenCalledTimes(2);
   });
 });

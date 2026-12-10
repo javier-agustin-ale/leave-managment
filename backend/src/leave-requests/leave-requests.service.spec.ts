@@ -6,17 +6,21 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 describe('LeaveRequestsService', () => {
   const findUnique = vi.fn();
+  const findMany = vi.fn();
   const getPublicHolidays = vi.fn();
   let service: LeaveRequestsService;
 
   beforeEach(() => {
     vi.clearAllMocks();
     getPublicHolidays.mockResolvedValue([]);
-    service = new LeaveRequestsService({
-      user: { findUnique },
-    } as unknown as PrismaService, {
-      getPublicHolidays,
-    } as unknown as HolidaysService);
+    service = new LeaveRequestsService(
+      {
+        user: { findUnique, findMany },
+      } as unknown as PrismaService,
+      {
+        getPublicHolidays,
+      } as unknown as HolidaysService,
+    );
   });
 
   afterEach(() => {
@@ -65,5 +69,25 @@ describe('LeaveRequestsService', () => {
     await expect(service.getUserBalance('missing-user')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('returns active team leaders other than the assigned primary leader', async () => {
+    findUnique.mockResolvedValue({ teamLeaderId: 'primary-leader-id' });
+    findMany.mockResolvedValue([
+      { id: 'backup-leader-id', fullName: 'Backup Leader' },
+    ]);
+
+    await expect(service.getBackupReviewers('user-id')).resolves.toEqual([
+      { id: 'backup-leader-id', fullName: 'Backup Leader' },
+    ]);
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        isActive: true,
+        role: 'TEAM_LEADER',
+        id: { notIn: ['user-id', 'primary-leader-id'] },
+      },
+      select: { id: true, fullName: true },
+      orderBy: { fullName: 'asc' },
+    });
   });
 });
