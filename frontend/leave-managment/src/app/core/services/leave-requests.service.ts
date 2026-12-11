@@ -25,9 +25,14 @@ export class LeaveRequestsService {
   private readonly endpoint = `${environment.apiUrl}/leave-requests`;
 
   readonly teamPendingRequestCount = signal<number | null>(null);
+  readonly adminPendingRequestCount = signal<number | null>(null);
 
   setTeamPendingRequestCount(count: number): void {
     this.teamPendingRequestCount.set(count);
+  }
+
+  setAdminPendingRequestCount(count: number): void {
+    this.adminPendingRequestCount.set(count);
   }
 
   getMyBalance(): Observable<VacationBalance> {
@@ -48,12 +53,26 @@ export class LeaveRequestsService {
     return this.http.get<LeaveRequest[]>(`${this.endpoint}/team-pending`);
   }
 
+  getAdminPendingRequests(): Observable<LeaveRequest[]> {
+    return this.http.get<LeaveRequest[]>(`${this.endpoint}/admin-pending`);
+  }
+
   reviewRequest(
     id: string,
     payload: { status: 'APPROVED' | 'REJECTED'; reviewerComment?: string },
   ): Observable<LeaveRequest> {
     return this.http.patch<LeaveRequest>(
       `${this.endpoint}/${id}/review`,
+      payload,
+    );
+  }
+
+  reviewAdminRequest(
+    id: string,
+    payload: { status: 'APPROVED' | 'REJECTED'; reviewerComment?: string },
+  ): Observable<LeaveRequest> {
+    return this.http.patch<LeaveRequest>(
+      `${this.endpoint}/${id}/admin-review`,
       payload,
     );
   }

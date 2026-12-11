@@ -40,10 +40,12 @@
 
   <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
     <div>
-      <p class="text-sm font-semibold text-indigo-600">Team workspace</p>
-      <h1 class="mt-1 text-3xl font-bold tracking-tight text-slate-950">Team Approvals</h1>
+      <p class="text-sm font-semibold text-indigo-600">
+        {{ isAdminReview() ? 'Admin workspace' : 'Team workspace' }}
+      </p>
+      <h1 class="mt-1 text-3xl font-bold tracking-tight text-slate-950">{{ pageTitle() }}</h1>
       <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-        Review and manage time-off requests from your direct reports
+        {{ pageDescription() }}
       </p>
     </div>
     <button
@@ -93,7 +95,7 @@
   }
 
   <section
-    aria-label="Team approval summary"
+    [attr.aria-label]="summaryLabel()"
     class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/[0.03] sm:p-6"
   >
     <div class="flex items-center gap-4">
@@ -185,7 +187,7 @@
         </p>
       </section>
     } @else {
-      <section aria-label="Pending team requests" class="space-y-4">
+      <section [attr.aria-label]="requestsLabel()" class="space-y-4">
         @for (request of requests; track request.id) {
           <article
             class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/[0.03] transition hover:shadow-md sm:p-6"

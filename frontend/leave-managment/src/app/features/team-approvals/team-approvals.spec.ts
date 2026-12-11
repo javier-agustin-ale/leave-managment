@@ -1,8 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../environments/environment';
+import { AuthService } from '../../core/auth/auth.service';
 import { LeaveRequest } from '../../core/models/models';
 import { LeaveRequestsService } from '../../core/services/leave-requests.service';
 import { TeamApprovals } from './team-approvals';
@@ -37,7 +39,7 @@ describe('TeamApprovals', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [TeamApprovals],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     httpTestingController = TestBed.inject(HttpTestingController);
     leaveRequestsService = TestBed.inject(LeaveRequestsService);
@@ -161,5 +163,44 @@ describe('TeamApprovals', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="Pending team requests"]').textContent,
     ).toContain('Ada Lovelace');
+  });
+
+  it('uses the administrator queue and review endpoint for administrators', () => {
+    TestBed.inject(AuthService).currentUser.set({
+      id: 'admin-id',
+      email: 'admin@example.com',
+      fullName: 'Admin User',
+      role: 'ADMINISTRATOR',
+      teamLeaderId: null,
+      annualVacationAllowance: 20,
+    });
+    const fixture = TestBed.createComponent(TeamApprovals);
+    fixture.detectChanges();
+
+    const pending = httpTestingController.expectOne(
+      `${environment.apiUrl}/leave-requests/admin-pending`,
+    );
+    pending.flush([makeRequest('request-1', 'Top Level Leader')]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Leader Approvals');
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="Pending leader requests"]'),
+    ).not.toBeNull();
+
+    fixture.nativeElement
+      .querySelector('[aria-label="Approve request from Top Level Leader"]')
+      .click();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('[aria-label="Confirm approval"]').click();
+
+    const review = httpTestingController.expectOne(
+      `${environment.apiUrl}/leave-requests/request-1/admin-review`,
+    );
+    expect(review.request.method).toBe('PATCH');
+    expect(review.request.body).toEqual({ status: 'APPROVED' });
+    review.flush({});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Request approved');
   });
 });

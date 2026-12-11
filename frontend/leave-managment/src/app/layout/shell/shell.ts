@@ -33,6 +33,8 @@ export class Shell {
   protected readonly currentUser = this.authService.currentUser;
   protected readonly teamPendingRequestCount =
     this.leaveRequestsService.teamPendingRequestCount;
+  protected readonly adminPendingRequestCount =
+    this.leaveRequestsService.adminPendingRequestCount;
   protected readonly roleLabel = computed(() => {
     const role = this.authService.userRole();
     return role ? ROLE_LABELS[role] : 'Guest';
@@ -40,7 +42,12 @@ export class Shell {
   protected readonly navigationItems = computed<NavigationItem[]>(() => {
     const role = this.authService.userRole();
     const items: NavigationItem[] = [
-      { label: 'My Space', route: '/my-space', icon: 'space' },
+      {
+        label: 'My Space',
+        route: '/my-space',
+        icon: 'space',
+        roles: ['EMPLOYEE', 'TEAM_LEADER'],
+      },
       {
         label: 'Team Approvals',
         route: '/team-approvals',
@@ -57,6 +64,12 @@ export class Shell {
         label: 'Manage Users',
         route: '/admin/users',
         icon: 'users',
+        roles: ['ADMINISTRATOR'],
+      },
+      {
+        label: 'Leader Approvals',
+        route: '/admin/leader-approvals',
+        icon: 'approvals',
         roles: ['ADMINISTRATOR'],
       },
     ];
@@ -85,6 +98,13 @@ export class Shell {
           this.leaveRequestsService.setTeamPendingRequestCount(requests.length),
         error: (error: unknown) =>
           console.error('Failed to load pending team request count', error),
+      });
+    } else if (this.authService.userRole() === 'ADMINISTRATOR') {
+      this.leaveRequestsService.getAdminPendingRequests().subscribe({
+        next: (requests) =>
+          this.leaveRequestsService.setAdminPendingRequestCount(requests.length),
+        error: (error: unknown) =>
+          console.error('Failed to load pending leader request count', error),
       });
     }
   }

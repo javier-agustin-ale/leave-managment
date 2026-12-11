@@ -92,8 +92,12 @@ export class AdminUsers {
     });
   });
 
-  protected readonly activeUsers = computed(
-    () => this.users()?.filter((user) => this.isActive(user)) ?? [],
+  protected readonly assignableLeaders = computed(
+    () =>
+      this.users()?.filter(
+        (user) =>
+          this.isActive(user) && user.role === 'TEAM_LEADER' && user.id !== this.editingUser()?.id,
+      ) ?? [],
   );
 
   constructor() {

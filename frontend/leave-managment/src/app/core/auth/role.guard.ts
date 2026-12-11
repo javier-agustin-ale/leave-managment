@@ -14,8 +14,12 @@ export function roleGuard(allowedRoles: Role[]): CanActivateFn {
 
     const role = authService.userRole();
 
-    return role !== null && allowedRoles.includes(role)
-      ? true
-      : router.createUrlTree(['/my-space']);
+    if (role !== null && allowedRoles.includes(role)) {
+      return true;
+    }
+
+    return router.createUrlTree([
+      role === 'ADMINISTRATOR' ? '/admin/availability' : '/my-space',
+    ]);
   };
 }

@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { LeaveStatus, LeaveType } from '@prisma/client';
+import { LeaveStatus, LeaveType, Role } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
@@ -391,5 +391,65 @@ describe('LeaveRequestsService workflows', () => {
       service.reviewLeaveRequest('request-id', 'backup-leader-id', review),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists pending requests from top-level team leaders for administrator review', async () => {
+    await service.getAdminPendingRequests();
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        status: LeaveStatus.PENDING,
+        user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
+      },
+      include: { user: { select: { fullName: true, email: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  });
+
+  it('allows administrators to review top-level team-leader requests only', async () => {
+    findUniqueRequest
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.PENDING,
+        user: { role: Role.TEAM_LEADER, teamLeaderId: null },
+      })
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.APPROVED,
+        reviewer: { id: 'admin-id', fullName: 'Administrator' },
+      });
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      service.reviewAdminRequest('request-id', 'admin-id', {
+        status: LeaveStatus.APPROVED,
+        reviewerComment: 'Approved',
+      }),
+    ).resolves.toMatchObject({
+      reviewer: { id: 'admin-id', fullName: 'Administrator' },
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'request-id',
+        status: LeaveStatus.PENDING,
+        user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
+      },
+      data: {
+        status: LeaveStatus.APPROVED,
+        reviewerComment: 'Approved',
+        reviewerId: 'admin-id',
+      },
+    });
+
+    findUniqueRequest.mockResolvedValue({
+      id: 'subordinate-request',
+      status: LeaveStatus.PENDING,
+      user: { role: Role.TEAM_LEADER, teamLeaderId: 'parent-leader-id' },
+    });
+    await expect(
+      service.reviewAdminRequest('subordinate-request', 'admin-id', {
+        status: LeaveStatus.REJECTED,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

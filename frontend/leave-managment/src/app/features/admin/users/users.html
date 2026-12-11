@@ -451,7 +451,7 @@
 
             <div>
               <label for="user-team-leader" class="mb-2 block text-sm font-semibold text-slate-700">
-                Team leader
+                {{ userDraft().role === 'TEAM_LEADER' ? 'Parent team leader' : 'Team leader' }}
               </label>
               <select
                 id="user-team-leader"
@@ -459,10 +459,16 @@
                 class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
               >
                 <option value="">No Team Leader</option>
-                @for (leader of activeUsers(); track leader.id) {
+                @for (leader of assignableLeaders(); track leader.id) {
                   <option [value]="leader.id">{{ leader.fullName }} · {{ leader.role }}</option>
                 }
               </select>
+              @if (userDraft().role === 'TEAM_LEADER') {
+                <p class="mt-1.5 text-xs leading-5 text-slate-500">
+                  Assign a parent team leader to review this leader’s requests. Leave blank for a
+                  top-level leader; administrators will review their requests.
+                </p>
+              }
             </div>
 
             @if (editingUser()) {

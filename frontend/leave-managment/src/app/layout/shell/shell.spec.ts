@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { environment } from '../../../environments/environment';
 import { User } from '../../core/models/models';
+import { LeaveRequestsService } from '../../core/services/leave-requests.service';
 import { Shell } from './shell';
 
 describe('Shell', () => {
@@ -70,12 +71,26 @@ describe('Shell', () => {
   });
 
   it('shows admin navigation only to administrators', () => {
+    TestBed.inject(LeaveRequestsService).setTeamPendingRequestCount(3);
     createShell({ ...employee, role: 'ADMINISTRATOR' });
+    const request = httpTestingController.expectOne(
+      `${environment.apiUrl}/leave-requests/admin-pending`,
+    );
+    request.flush([{ id: 'request-1' }, { id: 'request-2' }]);
+    fixture.detectChanges();
+
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
-    expect(navigation).toContain('My Space');
+    expect(navigation).not.toContain('My Space');
     expect(navigation).not.toContain('Team Approvals');
+    expect(navigation).toContain('Leader Approvals');
     expect(navigation).toContain('Company Availability');
     expect(navigation).toContain('Manage Users');
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="3 pending team requests"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="2 pending leader requests"]')?.textContent,
+    ).toContain('2');
   });
 
   it('toggles the mobile navigation and signs the user out', () => {

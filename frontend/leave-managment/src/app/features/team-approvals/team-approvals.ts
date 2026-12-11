@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
+import { AuthService } from '../../core/auth/auth.service';
 import { LeaveRequest, LeaveType } from '../../core/models/models';
 import { LeaveRequestsService } from '../../core/services/leave-requests.service';
 import { formatWorkingDaysLabel } from '../../shared/utils/working-days.util';
@@ -19,8 +20,26 @@ interface ReviewDraft {
   templateUrl: './team-approvals.html',
 })
 export class TeamApprovals {
+  private readonly authService = inject(AuthService);
   private readonly leaveRequestsService = inject(LeaveRequestsService);
 
+  protected readonly isAdminReview = computed(
+    () => this.authService.userRole() === 'ADMINISTRATOR',
+  );
+  protected readonly pageTitle = computed(() =>
+    this.isAdminReview() ? 'Leader Approvals' : 'Team Approvals',
+  );
+  protected readonly pageDescription = computed(() =>
+    this.isAdminReview()
+      ? 'Review time-off requests from top-level team leaders.'
+      : 'Review and manage time-off requests from your direct reports.',
+  );
+  protected readonly requestsLabel = computed(() =>
+    this.isAdminReview() ? 'Pending leader requests' : 'Pending team requests',
+  );
+  protected readonly summaryLabel = computed(() =>
+    this.isAdminReview() ? 'Leader approval summary' : 'Team approval summary',
+  );
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
   protected readonly pendingRequests = signal<LeaveRequest[] | null>(null);
   protected readonly pendingRequestCount = computed(() => this.pendingRequests()?.length ?? 0);
@@ -49,13 +68,19 @@ export class TeamApprovals {
 
     this.isLoading.set(true);
     this.error.set(null);
-    this.leaveRequestsService
-      .getTeamPendingRequests()
+    const requests$ = this.isAdminReview()
+      ? this.leaveRequestsService.getAdminPendingRequests()
+      : this.leaveRequestsService.getTeamPendingRequests();
+    requests$
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
         next: (requests) => {
           this.pendingRequests.set(requests);
-          this.leaveRequestsService.setTeamPendingRequestCount(requests.length);
+          if (this.isAdminReview()) {
+            this.leaveRequestsService.setAdminPendingRequestCount(requests.length);
+          } else {
+            this.leaveRequestsService.setTeamPendingRequestCount(requests.length);
+          }
         },
         error: (error: unknown) => {
           this.error.set(this.getErrorMessage(error));
@@ -98,15 +123,27 @@ export class TeamApprovals {
 
     this.isSubmittingReview.set(true);
     this.reviewError.set(null);
-    this.leaveRequestsService
-      .reviewRequest(review.request.id, payload)
+    const review$ = this.isAdminReview()
+      ? this.leaveRequestsService.reviewAdminRequest(review.request.id, payload)
+      : this.leaveRequestsService.reviewRequest(review.request.id, payload);
+    review$
       .pipe(finalize(() => this.isSubmittingReview.set(false)))
       .subscribe({
         next: () => {
           this.pendingRequests.update((requests) => {
             const remainingRequests =
-              requests?.filter((pendingRequest) => pendingRequest.id !== review.request.id) ?? null;
-            this.leaveRequestsService.setTeamPendingRequestCount(remainingRequests?.length ?? 0);
+              requests?.filter(
+                (pendingRequest) => pendingRequest.id !== review.request.id,
+              ) ?? null;
+            if (this.isAdminReview()) {
+              this.leaveRequestsService.setAdminPendingRequestCount(
+                remainingRequests?.length ?? 0,
+              );
+            } else {
+              this.leaveRequestsService.setTeamPendingRequestCount(
+                remainingRequests?.length ?? 0,
+              );
+            }
             return remainingRequests;
           });
           this.successMessage.set(
