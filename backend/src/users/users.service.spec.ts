@@ -1,9 +1,10 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { hash } from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AvailabilityStatus } from './dto/availability-query.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UsersService } from './users.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -13,13 +14,14 @@ describe('UsersService', () => {
   const findFirst = vi.fn();
   const findMany = vi.fn();
   const create = vi.fn();
+  const update = vi.fn();
   const findUnique = vi.fn();
   let usersService: UsersService;
 
   beforeEach(() => {
     vi.clearAllMocks();
     usersService = new UsersService({
-      user: { findFirst, findMany, create, findUnique },
+      user: { findFirst, findMany, create, findUnique, update },
     } as unknown as PrismaService);
     vi.mocked(hash).mockResolvedValue('hashed-password');
   });
@@ -69,6 +71,34 @@ describe('UsersService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('accepts only active team leaders as approvers and prevents self-assignment', async () => {
+    findFirst.mockResolvedValue({ id: 'leader-id' });
+    create.mockResolvedValue({
+      id: 'employee-id',
+      teamLeaderId: 'leader-id',
+    });
+
+    await usersService.create({
+      email: 'employee@example.com',
+      password: 'plain-password',
+      fullName: 'Example Employee',
+      role: Role.EMPLOYEE,
+      teamLeaderId: 'leader-id',
+    } as CreateUserDto);
+
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: 'leader-id', isActive: true, role: Role.TEAM_LEADER },
+      select: { id: true },
+    });
+
+    await expect(
+      usersService.update('leader-id', {
+        teamLeaderId: 'leader-id',
+      } as UpdateUserDto),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('computes and filters availability from overlapping approved leaves', async () => {

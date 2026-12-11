@@ -33,6 +33,7 @@ export class LeaveRequestsController {
   constructor(private readonly leaveRequestsService: LeaveRequestsService) {}
 
   @Get('my-balance')
+  @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
   @ApiOperation({ summary: 'Get the current user vacation balance' })
   @ApiOkResponse({ description: 'Vacation balance for the current user' })
   getMyBalance(@CurrentUser() user: AuthenticatedUser) {
@@ -40,6 +41,7 @@ export class LeaveRequestsController {
   }
 
   @Get('my-requests')
+  @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
   @ApiOperation({ summary: 'List the current user leave requests' })
   @ApiOkResponse({ description: 'Leave requests created by the current user' })
   getMyRequests(@CurrentUser() user: AuthenticatedUser) {
@@ -47,6 +49,7 @@ export class LeaveRequestsController {
   }
 
   @Post()
+  @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
   @ApiOperation({ summary: 'Create a leave request' })
   @ApiCreatedResponse({ description: 'The created leave request' })
   create(
@@ -57,6 +60,7 @@ export class LeaveRequestsController {
   }
 
   @Get('backup-reviewers')
+  @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
   @ApiOperation({ summary: 'List eligible backup team leaders for the current user' })
   @ApiOkResponse({ description: 'Active team leaders eligible for request review' })
   getBackupReviewers(@CurrentUser() user: AuthenticatedUser) {
@@ -64,6 +68,7 @@ export class LeaveRequestsController {
   }
 
   @Patch(':id/cancel')
+  @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
   @ApiOperation({ summary: 'Cancel a pending leave request' })
   @ApiOkResponse({ description: 'The cancelled leave request' })
   cancel(
@@ -81,6 +86,16 @@ export class LeaveRequestsController {
     return this.leaveRequestsService.getTeamPendingRequests(user.id);
   }
 
+  @Get('admin-pending')
+  @Roles(Role.ADMINISTRATOR)
+  @ApiOperation({
+    summary: 'List pending requests from top-level team leaders',
+  })
+  @ApiOkResponse({ description: 'Pending requests for administrator review' })
+  getAdminPending() {
+    return this.leaveRequestsService.getAdminPendingRequests();
+  }
+
   @Patch(':id/review')
   @Roles(Role.TEAM_LEADER)
   @ApiOperation({ summary: 'Approve or reject a team member leave request' })
@@ -91,5 +106,19 @@ export class LeaveRequestsController {
     @Body() dto: ReviewLeaveRequestDto,
   ) {
     return this.leaveRequestsService.reviewLeaveRequest(id, user.id, dto);
+  }
+
+  @Patch(':id/admin-review')
+  @Roles(Role.ADMINISTRATOR)
+  @ApiOperation({
+    summary: 'Approve or reject a top-level team leader request',
+  })
+  @ApiOkResponse({ description: 'The reviewed leave request' })
+  reviewAdmin(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ReviewLeaveRequestDto,
+  ) {
+    return this.leaveRequestsService.reviewAdminRequest(id, user.id, dto);
   }
 }

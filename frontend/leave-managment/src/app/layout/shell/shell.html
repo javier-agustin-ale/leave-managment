@@ -112,12 +112,23 @@
               }
             </span>
             <span>{{ item.label }}</span>
-            @if (item.icon === 'approvals' && teamPendingRequestCount() !== null) {
+            @if (item.route === '/team-approvals' && teamPendingRequestCount() !== null) {
               <span
                 class="min-w-5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-center text-xs font-semibold leading-4 text-indigo-700"
                 [attr.aria-label]="teamPendingRequestCount() + ' pending team requests'"
               >
                 {{ teamPendingRequestCount() }}
+              </span>
+            }
+            @if (
+              item.route === '/admin/leader-approvals' &&
+              adminPendingRequestCount() !== null
+            ) {
+              <span
+                class="min-w-5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-center text-xs font-semibold leading-4 text-indigo-700"
+                [attr.aria-label]="adminPendingRequestCount() + ' pending leader requests'"
+              >
+                {{ adminPendingRequestCount() }}
               </span>
             }
             @if (linkState.isActive) {

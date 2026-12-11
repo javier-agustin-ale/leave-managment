@@ -121,6 +121,10 @@ describe('AdminUsers', () => {
     role.value = 'TEAM_LEADER';
     role.dispatchEvent(new Event('input', { bubbles: true }));
     role.dispatchEvent(new Event('change', { bubbles: true }));
+    const approvingLeader = dialog.querySelector('#user-team-leader') as HTMLSelectElement;
+    approvingLeader.value = ada.id;
+    approvingLeader.dispatchEvent(new Event('input', { bubbles: true }));
+    approvingLeader.dispatchEvent(new Event('change', { bubbles: true }));
 
     dialog
       .querySelector('form')
@@ -133,6 +137,7 @@ describe('AdminUsers', () => {
       password: 'password123',
       role: 'TEAM_LEADER',
       annualVacationAllowance: 25,
+      teamLeaderId: ada.id,
     });
     createRequest.flush({});
     const refreshRequest = httpTestingController.expectOne(endpoint);
@@ -142,6 +147,7 @@ describe('AdminUsers', () => {
       makeUser('katherine-id', 'Katherine Johnson', {
         role: 'TEAM_LEADER',
         annualVacationAllowance: 25,
+        teamLeaderId: ada.id,
       }),
     ]);
     fixture.detectChanges();

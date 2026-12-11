@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { hash } from 'bcrypt';
 import {
   AvailabilityQueryDto,
@@ -88,7 +88,7 @@ export class UsersService {
 
   async update(id: string, dto: UpdateUserDto): Promise<UserRecord> {
     if (dto.teamLeaderId) {
-      await this.validateActiveTeamLeader(dto.teamLeaderId);
+      await this.validateActiveTeamLeader(dto.teamLeaderId, id);
     }
 
     await this.ensureUserExists(id);
@@ -165,9 +165,16 @@ export class UsersService {
       );
   }
 
-  private async validateActiveTeamLeader(id: string): Promise<void> {
+  private async validateActiveTeamLeader(
+    id: string,
+    userId?: string,
+  ): Promise<void> {
+    if (userId === id) {
+      throw new BadRequestException('A user cannot be their own team leader');
+    }
+
     const teamLeader = await this.prisma.user.findFirst({
-      where: { id, isActive: true },
+      where: { id, isActive: true, role: Role.TEAM_LEADER },
       select: { id: true },
     });
 

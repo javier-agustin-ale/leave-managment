@@ -18,6 +18,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'my-space' },
       {
         path: 'my-space',
+        canActivate: [roleGuard(['EMPLOYEE', 'TEAM_LEADER'])],
         title: 'My Space',
         data: {
           description:
@@ -44,6 +45,7 @@ export const routes: Routes = [
       {
         path: 'admin',
         children: [
+          { path: '', pathMatch: 'full', redirectTo: 'availability' },
           {
             path: 'availability',
             canActivate: [roleGuard(['ADMINISTRATOR'])],
@@ -68,6 +70,18 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/admin/users/users').then(
                 (module) => module.AdminUsers,
+              ),
+          },
+          {
+            path: 'leader-approvals',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            title: 'Leader Approvals',
+            data: {
+              description: 'Review leave requests from top-level team leaders.',
+            },
+            loadComponent: () =>
+              import('./features/team-approvals/team-approvals').then(
+                (module) => module.TeamApprovals,
               ),
           },
         ],

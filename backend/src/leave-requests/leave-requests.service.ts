@@ -304,6 +304,19 @@ export class LeaveRequestsService {
     });
   }
 
+  getAdminPendingRequests() {
+    return this.prisma.leaveRequest.findMany({
+      where: {
+        status: LeaveStatus.PENDING,
+        user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
+      },
+      include: {
+        user: { select: { fullName: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async reviewLeaveRequest(
     requestId: string,
     teamLeaderId: string,
@@ -348,6 +361,64 @@ export class LeaveRequestsService {
         status: dto.status,
         reviewerComment: dto.reviewerComment,
         reviewerId: teamLeaderId,
+      },
+    });
+    if (result.count !== 1) {
+      throw new BadRequestException(
+        'Only pending leave requests can be reviewed',
+      );
+    }
+
+    const reviewedRequest = await this.prisma.leaveRequest.findUnique({
+      where: { id: requestId },
+      include: { reviewer: { select: { id: true, fullName: true } } },
+    });
+    if (!reviewedRequest) {
+      throw new NotFoundException(`Leave request ${requestId} not found`);
+    }
+    return reviewedRequest;
+  }
+
+  async reviewAdminRequest(
+    requestId: string,
+    adminId: string,
+    dto: ReviewLeaveRequestDto,
+  ) {
+    const request = await this.prisma.leaveRequest.findUnique({
+      where: { id: requestId },
+      select: {
+        id: true,
+        status: true,
+        user: { select: { role: true, teamLeaderId: true } },
+      },
+    });
+    if (!request) {
+      throw new NotFoundException(`Leave request ${requestId} not found`);
+    }
+    if (
+      request.user.role !== Role.TEAM_LEADER ||
+      request.user.teamLeaderId !== null
+    ) {
+      throw new ForbiddenException(
+        'Administrators can only review requests from top-level team leaders',
+      );
+    }
+    if (request.status !== LeaveStatus.PENDING) {
+      throw new BadRequestException(
+        'Only pending leave requests can be reviewed',
+      );
+    }
+
+    const result = await this.prisma.leaveRequest.updateMany({
+      where: {
+        id: requestId,
+        status: LeaveStatus.PENDING,
+        user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
+      },
+      data: {
+        status: dto.status,
+        reviewerComment: dto.reviewerComment,
+        reviewerId: adminId,
       },
     });
     if (result.count !== 1) {
