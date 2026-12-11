@@ -32,10 +32,38 @@ describe('LeaveRequestsService', () => {
     vi.setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
     findUnique.mockResolvedValue({
       annualVacationAllowance: 20,
+      childCount: 2,
       leaveRequests: [
-        { status: 'APPROVED', workingDays: 4 },
-        { status: 'APPROVED', workingDays: 3.5 },
-        { status: 'PENDING', workingDays: 2.5 },
+        {
+          type: 'VACATION',
+          status: 'APPROVED',
+          workingDays: 4,
+          annualUsages: [],
+        },
+        {
+          type: 'VACATION',
+          status: 'APPROVED',
+          workingDays: 3.5,
+          annualUsages: [],
+        },
+        {
+          type: 'VACATION',
+          status: 'PENDING',
+          workingDays: 2.5,
+          annualUsages: [],
+        },
+        {
+          type: 'CHILD_SICK',
+          status: 'APPROVED',
+          workingDays: 0,
+          annualUsages: [{ workingDays: 3 }],
+        },
+        {
+          type: 'CHILD_SICK',
+          status: 'PENDING',
+          workingDays: 0,
+          annualUsages: [{ workingDays: 2 }],
+        },
       ],
     });
 
@@ -44,22 +72,81 @@ describe('LeaveRequestsService', () => {
       used: 7.5,
       pending: 2.5,
       available: 10,
+      entitlements: {
+        CHILD_SICK: { allowance: 30, used: 3, pending: 2, available: 25 },
+        EDUCATIONAL_LEAVE: { allowance: 5, used: 0, pending: 0, available: 5 },
+        FAMILY_CARE: { allowance: 10, used: 0, pending: 0, available: 10 },
+      },
     });
 
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: 'user-id' },
       select: expect.objectContaining({
         leaveRequests: expect.objectContaining({
-          where: {
-            type: 'VACATION',
+          where: expect.objectContaining({
             status: { in: ['APPROVED', 'PENDING'] },
-            startDate: {
-              gte: new Date('2026-01-01T00:00:00.000Z'),
-              lt: new Date('2027-01-01T00:00:00.000Z'),
-            },
-          },
+            OR: expect.arrayContaining([
+              {
+                type: 'VACATION',
+                startDate: {
+                  gte: new Date('2026-01-01T00:00:00.000Z'),
+                  lt: new Date('2027-01-01T00:00:00.000Z'),
+                },
+              },
+            ]),
+          }),
         }),
       }),
+    });
+  });
+
+  it('uses the requested calendar year for vacation and annual entitlements', async () => {
+    const year = 2027;
+    findUnique.mockResolvedValue({
+      annualVacationAllowance: 20,
+      childCount: 1,
+      leaveRequests: [
+        {
+          type: 'VACATION',
+          status: 'APPROVED',
+          workingDays: 4,
+          annualUsages: [],
+        },
+        {
+          type: 'EDUCATIONAL_LEAVE',
+          status: 'PENDING',
+          workingDays: 0,
+          annualUsages: [{ workingDays: 2 }],
+        },
+      ],
+    });
+
+    await expect(service.getUserBalance('user-id', year)).resolves.toEqual({
+      allowance: 20,
+      used: 4,
+      pending: 0,
+      available: 16,
+      entitlements: {
+        CHILD_SICK: { allowance: 15, used: 0, pending: 0, available: 15 },
+        EDUCATIONAL_LEAVE: { allowance: 5, used: 0, pending: 2, available: 3 },
+        FAMILY_CARE: { allowance: 10, used: 0, pending: 0, available: 10 },
+      },
+    });
+
+    const query = findUnique.mock.calls.at(-1)?.[0];
+    expect(query.select.leaveRequests.where.OR).toContainEqual({
+      type: 'VACATION',
+      startDate: {
+        gte: new Date(Date.UTC(year, 0, 1)),
+        lt: new Date(Date.UTC(year + 1, 0, 1)),
+      },
+    });
+    expect(query.select.leaveRequests.where.OR).toContainEqual({
+      type: { in: ['CHILD_SICK', 'EDUCATIONAL_LEAVE', 'FAMILY_CARE'] },
+      annualUsages: { some: { year } },
+    });
+    expect(query.select.leaveRequests.select.annualUsages.where).toEqual({
+      year,
     });
   });
 

@@ -1,34 +1,27 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import {
-  Component,
-  HostListener,
-  computed,
-  effect,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { FormField, disabled, form, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import {
   CreateLeaveRequestPayload,
   LeaveRequestsService,
 } from '../../core/services/leave-requests.service';
-import {
-  HolidaysService,
-  PublicHoliday,
-} from '../../core/services/holidays.service';
+import { HolidaysService, PublicHoliday } from '../../core/services/holidays.service';
 import {
   LeaveRequest,
   LeaveStatus,
   TeamLeaderSummary,
+  EntitlementLeaveType,
   LeaveType,
-  VacationBalance,
+  LeaveEntitlementBalance,
+  LeaveBalances,
+  RequestableLeaveType,
 } from '../../core/models/models';
 import { calculateWorkingDays, formatWorkingDaysLabel } from '../../shared/utils/working-days.util';
 
 interface LeaveRequestDraft {
-  type: LeaveType;
+  type: RequestableLeaveType;
   startDate: string;
   endDate: string;
   startAfternoon: boolean;
@@ -93,16 +86,35 @@ const EMPTY_DRAFT: LeaveRequestDraft = {
 export class MySpace {
   private readonly leaveRequestsService = inject(LeaveRequestsService);
   private readonly holidaysService = inject(HolidaysService);
+  protected readonly currentYear = new Date().getUTCFullYear();
   private readonly loadingHolidayYears = new Set<number>();
   private readonly holidayRetryToken = signal(0);
   private readonly rangeSelectionPending = signal(false);
 
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
-  protected readonly balance = signal<VacationBalance | null>(null);
+  protected readonly selectedBalanceYear = signal(this.currentYear);
+  private readonly balancesByYear = signal<Record<number, LeaveBalances>>({});
+  private readonly loadingBalanceYears = signal<Set<number>>(new Set());
+  private readonly balanceErrorsByYear = signal<Record<number, string>>({});
+  protected readonly balance = computed(
+    () => this.balancesByYear()[this.selectedBalanceYear()] ?? null,
+  );
+  protected readonly entitlementCards: Array<{
+    type: EntitlementLeaveType;
+    label: string;
+  }> = [
+    { type: 'CHILD_SICK', label: 'Child Sick' },
+    { type: 'EDUCATIONAL_LEAVE', label: 'Educational Leave' },
+    { type: 'FAMILY_CARE', label: 'Family Care' },
+  ];
   protected readonly requests = signal<LeaveRequest[]>([]);
-  protected readonly isBalanceLoading = signal(true);
+  protected readonly isBalanceLoading = computed(() =>
+    this.loadingBalanceYears().has(this.selectedBalanceYear()),
+  );
   protected readonly isRequestsLoading = signal(true);
-  protected readonly balanceError = signal<string | null>(null);
+  protected readonly balanceError = computed(
+    () => this.balanceErrorsByYear()[this.selectedBalanceYear()] ?? null,
+  );
   protected readonly requestsError = signal<string | null>(null);
   protected readonly isRequestModalOpen = signal(false);
   protected readonly isSubmitting = signal(false);
@@ -219,8 +231,7 @@ export class MySpace {
     required(path.startDate, { message: 'Choose a start date.' });
     required(path.endDate, { message: 'Choose an end date.' });
     disabled(path.backupTeamLeaderId, {
-      when: () =>
-        this.isBackupReviewersLoading() || this.backupReviewers().length === 0,
+      when: () => this.isBackupReviewersLoading() || this.backupReviewers().length === 0,
     });
   });
   protected readonly sortedRequests = computed(() =>
@@ -242,6 +253,15 @@ export class MySpace {
     const { startDate, endDate } = this.requestDraft();
     return Boolean(startDate && endDate && endDate >= startDate);
   });
+  protected readonly requestBalanceYear = computed(() => {
+    const startDate = this.requestDraft().startDate;
+    return /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+      ? Number(startDate.slice(0, 4))
+      : this.selectedBalanceYear();
+  });
+  protected readonly isRequestBalanceLoading = computed(() =>
+    this.loadingBalanceYears().has(this.requestBalanceYear()),
+  );
   protected readonly publicHolidayCount = computed(() => {
     const { startDate, endDate } = this.requestDraft();
     if (!this.hasValidDateRange()) {
@@ -278,9 +298,12 @@ export class MySpace {
   );
   protected readonly exceedsBalance = computed(() => {
     const draft = this.requestDraft();
-    const available = this.balance()?.available;
+    const available = this.requestTypeBalance()?.available;
     return (
-      draft.type === 'VACATION' &&
+      draft.type !== 'SICK' &&
+      (draft.type === 'VACATION' ||
+        !this.hasValidDateRange() ||
+        draft.startDate.slice(0, 4) === draft.endDate.slice(0, 4)) &&
       available !== undefined &&
       this.hasValidDateRange() &&
       this.previewWorkingDays() > available
@@ -295,10 +318,20 @@ export class MySpace {
       this.requestHolidayDataReady() &&
       this.previewWorkingDays() > 0 &&
       !this.exceedsBalance() &&
-      (draft.type !== 'VACATION' || this.balance() !== null) &&
+      (draft.type === 'SICK' || this.requestTypeBalance() !== null) &&
       !this.isSubmitting()
     );
   });
+  protected readonly requestTypeBalance = computed<LeaveBalances | LeaveEntitlementBalance | null>(
+    () => {
+      const balance = this.balancesByYear()[this.requestBalanceYear()];
+      const type = this.requestDraft().type;
+      if (!balance || type === 'SICK') {
+        return null;
+      }
+      return type === 'VACATION' ? balance : balance.entitlements[type];
+    },
+  );
 
   private readonly requestHolidayEffect = effect(() => {
     if (!this.isRequestModalOpen()) {
@@ -311,13 +344,36 @@ export class MySpace {
     }
   });
 
+  private readonly requestBalanceEffect = effect(() => {
+    if (!this.isRequestModalOpen() || this.requestDraft().type === 'SICK') {
+      return;
+    }
+
+    this.loadBalance(this.requestBalanceYear());
+  });
+
   constructor() {
     this.refreshData();
   }
 
   protected refreshData(): void {
-    this.loadBalance();
+    this.loadBalance(this.selectedBalanceYear(), true);
     this.loadRequests();
+  }
+
+  protected previousBalanceYear(): void {
+    const year = this.selectedBalanceYear();
+    if (year > this.currentYear) {
+      this.selectBalanceYear(year - 1);
+    }
+  }
+
+  protected nextBalanceYear(): void {
+    this.selectBalanceYear(this.selectedBalanceYear() + 1);
+  }
+
+  protected retryRequestBalance(): void {
+    this.loadBalance(this.requestBalanceYear(), true);
   }
 
   protected openRequestModal(): void {
@@ -705,9 +761,7 @@ export class MySpace {
       startAfternoon: draft.startAfternoon,
       endMorning: draft.endMorning,
       ...(draft.reason.trim() ? { reason: draft.reason.trim() } : {}),
-      ...(draft.backupTeamLeaderId
-        ? { backupTeamLeaderId: draft.backupTeamLeaderId }
-        : {}),
+      ...(draft.backupTeamLeaderId ? { backupTeamLeaderId: draft.backupTeamLeaderId } : {}),
     };
 
     this.submitError.set(null);
@@ -719,6 +773,7 @@ export class MySpace {
         next: () => {
           this.isRequestModalOpen.set(false);
           this.successMessage.set('Your leave request has been submitted.');
+          this.balancesByYear.set({});
           this.refreshData();
         },
         error: (error: unknown) => {
@@ -748,6 +803,7 @@ export class MySpace {
         next: () => {
           this.confirmingRequestId.set(null);
           this.successMessage.set('Your leave request has been cancelled.');
+          this.balancesByYear.set({});
           this.refreshData();
         },
         error: (error: unknown) => {
@@ -778,6 +834,12 @@ export class MySpace {
         return 'Personal Day';
       case 'SICK':
         return 'Sick Leave';
+      case 'CHILD_SICK':
+        return 'Child Sick';
+      case 'EDUCATIONAL_LEAVE':
+        return 'Educational Leave';
+      case 'FAMILY_CARE':
+        return 'Family Care';
     }
   }
 
@@ -789,6 +851,25 @@ export class MySpace {
         return 'bg-violet-50 text-violet-700';
       case 'SICK':
         return 'bg-sky-50 text-sky-700';
+      case 'CHILD_SICK':
+        return 'bg-rose-50 text-rose-700';
+      case 'EDUCATIONAL_LEAVE':
+        return 'bg-amber-50 text-amber-700';
+      case 'FAMILY_CARE':
+        return 'bg-teal-50 text-teal-700';
+    }
+  }
+
+  protected typeDescription(type: RequestableLeaveType): string {
+    switch (type) {
+      case 'VACATION':
+        return 'Deducted from your annual vacation balance';
+      case 'SICK':
+        return 'Unlimited and does not deduct from an annual balance';
+      case 'CHILD_SICK':
+      case 'EDUCATIONAL_LEAVE':
+      case 'FAMILY_CARE':
+        return 'Deducted from your annual entitlement';
     }
   }
 
@@ -816,18 +897,54 @@ export class MySpace {
     }
   }
 
-  private loadBalance(): void {
-    this.isBalanceLoading.set(true);
-    this.balanceError.set(null);
+  private selectBalanceYear(year: number): void {
+    this.selectedBalanceYear.set(year);
+    this.clearBalanceError(year);
+    this.loadBalance(year);
+  }
+
+  private loadBalance(year: number, force = false): void {
+    if (this.loadingBalanceYears().has(year)) {
+      return;
+    }
+    if (!force && this.balancesByYear()[year]) {
+      return;
+    }
+
+    this.clearBalanceError(year);
+    this.loadingBalanceYears.update((years) => new Set(years).add(year));
     this.leaveRequestsService
-      .getMyBalance()
-      .pipe(finalize(() => this.isBalanceLoading.set(false)))
+      .getMyBalance(year)
+      .pipe(
+        finalize(() =>
+          this.loadingBalanceYears.update((years) => {
+            const nextYears = new Set(years);
+            nextYears.delete(year);
+            return nextYears;
+          }),
+        ),
+      )
       .subscribe({
-        next: (balance) => this.balance.set(balance),
+        next: (balance) =>
+          this.balancesByYear.update((balances) => ({
+            ...balances,
+            [year]: balance,
+          })),
         error: (error: unknown) => {
-          this.balanceError.set(this.getErrorMessage(error));
+          this.balanceErrorsByYear.update((errors) => ({
+            ...errors,
+            [year]: this.getErrorMessage(error),
+          }));
         },
       });
+  }
+
+  private clearBalanceError(year: number): void {
+    this.balanceErrorsByYear.update((errors) => {
+      const nextErrors = { ...errors };
+      delete nextErrors[year];
+      return nextErrors;
+    });
   }
 
   private loadBackupReviewers(): void {

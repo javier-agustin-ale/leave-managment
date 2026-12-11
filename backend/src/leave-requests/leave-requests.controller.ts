@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -22,6 +23,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
+import { LeaveBalanceQueryDto } from './dto/leave-balance-query.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { LeaveRequestsService } from './leave-requests.service.js';
 
@@ -34,10 +36,13 @@ export class LeaveRequestsController {
 
   @Get('my-balance')
   @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
-  @ApiOperation({ summary: 'Get the current user vacation balance' })
-  @ApiOkResponse({ description: 'Vacation balance for the current user' })
-  getMyBalance(@CurrentUser() user: AuthenticatedUser) {
-    return this.leaveRequestsService.getUserBalance(user.id);
+  @ApiOperation({ summary: 'Get the current user leave balances for a year' })
+  @ApiOkResponse({ description: 'Annual leave balances for the current user' })
+  getMyBalance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: LeaveBalanceQueryDto,
+  ) {
+    return this.leaveRequestsService.getUserBalance(user.id, query.year);
   }
 
   @Get('my-requests')
@@ -61,8 +66,12 @@ export class LeaveRequestsController {
 
   @Get('backup-reviewers')
   @Roles(Role.EMPLOYEE, Role.TEAM_LEADER)
-  @ApiOperation({ summary: 'List eligible backup team leaders for the current user' })
-  @ApiOkResponse({ description: 'Active team leaders eligible for request review' })
+  @ApiOperation({
+    summary: 'List eligible backup team leaders for the current user',
+  })
+  @ApiOkResponse({
+    description: 'Active team leaders eligible for request review',
+  })
   getBackupReviewers(@CurrentUser() user: AuthenticatedUser) {
     return this.leaveRequestsService.getBackupReviewers(user.id);
   }

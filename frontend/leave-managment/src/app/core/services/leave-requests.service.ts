@@ -1,16 +1,16 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   LeaveRequest,
-  LeaveType,
+  RequestableLeaveType,
   TeamLeaderSummary,
-  VacationBalance,
+  LeaveBalances,
 } from '../models/models';
 
 export interface CreateLeaveRequestPayload {
-  type: LeaveType;
+  type: RequestableLeaveType;
   startDate: string;
   endDate: string;
   startAfternoon?: boolean;
@@ -35,8 +35,15 @@ export class LeaveRequestsService {
     this.adminPendingRequestCount.set(count);
   }
 
-  getMyBalance(): Observable<VacationBalance> {
-    return this.http.get<VacationBalance>(`${this.endpoint}/my-balance`);
+  getMyBalance(year?: number): Observable<LeaveBalances> {
+    let params = new HttpParams();
+    if (year !== undefined) {
+      params = params.set('year', year);
+    }
+
+    return this.http.get<LeaveBalances>(`${this.endpoint}/my-balance`, {
+      params,
+    });
   }
 
   getMyRequests(): Observable<LeaveRequest[]> {
@@ -44,9 +51,7 @@ export class LeaveRequestsService {
   }
 
   getBackupReviewers(): Observable<TeamLeaderSummary[]> {
-    return this.http.get<TeamLeaderSummary[]>(
-      `${this.endpoint}/backup-reviewers`,
-    );
+    return this.http.get<TeamLeaderSummary[]>(`${this.endpoint}/backup-reviewers`);
   }
 
   getTeamPendingRequests(): Observable<LeaveRequest[]> {
@@ -61,20 +66,14 @@ export class LeaveRequestsService {
     id: string,
     payload: { status: 'APPROVED' | 'REJECTED'; reviewerComment?: string },
   ): Observable<LeaveRequest> {
-    return this.http.patch<LeaveRequest>(
-      `${this.endpoint}/${id}/review`,
-      payload,
-    );
+    return this.http.patch<LeaveRequest>(`${this.endpoint}/${id}/review`, payload);
   }
 
   reviewAdminRequest(
     id: string,
     payload: { status: 'APPROVED' | 'REJECTED'; reviewerComment?: string },
   ): Observable<LeaveRequest> {
-    return this.http.patch<LeaveRequest>(
-      `${this.endpoint}/${id}/admin-review`,
-      payload,
-    );
+    return this.http.patch<LeaveRequest>(`${this.endpoint}/${id}/admin-review`, payload);
   }
 
   createRequest(payload: CreateLeaveRequestPayload): Observable<LeaveRequest> {

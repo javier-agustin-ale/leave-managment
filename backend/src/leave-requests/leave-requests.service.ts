@@ -5,18 +5,42 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { LeaveStatus, LeaveType, Prisma, Role } from '@prisma/client';
-import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
+import {
+  CreateLeaveRequestDto,
+  RequestableLeaveType,
+} from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { calculateWorkingDays } from './utils/working-days.util.js';
 import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-export interface UserVacationBalance {
+export interface UserLeaveBalance {
+  allowance: number;
+  used: number;
+  pending: number;
+  available: number;
+  entitlements: Record<AnnualEntitlementType, LeaveEntitlementBalance>;
+}
+
+export interface LeaveEntitlementBalance {
   allowance: number;
   used: number;
   pending: number;
   available: number;
 }
+
+type AnnualEntitlementType = 'CHILD_SICK' | 'EDUCATIONAL_LEAVE' | 'FAMILY_CARE';
+
+type AnnualEntitlementBalances = Record<
+  AnnualEntitlementType,
+  LeaveEntitlementBalance
+>;
+
+const ANNUAL_ENTITLEMENT_TYPES: readonly AnnualEntitlementType[] = [
+  LeaveType.CHILD_SICK,
+  LeaveType.EDUCATIONAL_LEAVE,
+  LeaveType.FAMILY_CARE,
+];
 
 export interface BackupReviewerOption {
   id: string;
@@ -87,6 +111,41 @@ function hasOverlappingLeaveTime(
   });
 }
 
+function calculateAnnualUsage(
+  startDate: Date,
+  endDate: Date,
+  holidayDates: Set<string>,
+  partialDays: { startAfternoon: boolean; endMorning: boolean },
+): Array<{ year: number; workingDays: number }> {
+  const usage: Array<{ year: number; workingDays: number }> = [];
+  for (
+    let year = startDate.getUTCFullYear();
+    year <= endDate.getUTCFullYear();
+    year += 1
+  ) {
+    const yearStart = new Date(Date.UTC(year, 0, 1));
+    const yearEnd = new Date(Date.UTC(year, 11, 31));
+    const segmentStart = startDate > yearStart ? startDate : yearStart;
+    const segmentEnd = endDate < yearEnd ? endDate : yearEnd;
+    const workingDays = calculateWorkingDays(
+      segmentStart,
+      segmentEnd,
+      holidayDates,
+      {
+        startAfternoon:
+          segmentStart.getTime() === startDate.getTime() &&
+          partialDays.startAfternoon,
+        endMorning:
+          segmentEnd.getTime() === endDate.getTime() && partialDays.endMorning,
+      },
+    );
+    if (workingDays > 0) {
+      usage.push({ year, workingDays });
+    }
+  }
+  return usage;
+}
+
 @Injectable()
 export class LeaveRequestsService {
   constructor(
@@ -94,22 +153,42 @@ export class LeaveRequestsService {
     private readonly holidaysService: HolidaysService,
   ) {}
 
-  async getUserBalance(userId: string): Promise<UserVacationBalance> {
-    const currentYear = new Date().getUTCFullYear();
+  async getUserBalance(
+    userId: string,
+    year = new Date().getUTCFullYear(),
+  ): Promise<UserLeaveBalance> {
+    if (!Number.isInteger(year) || year < 1) {
+      throw new BadRequestException('year must be a positive integer');
+    }
+
     const userBalanceSelect = {
       annualVacationAllowance: true,
+      childCount: true,
       leaveRequests: {
         where: {
-          type: 'VACATION',
           status: { in: ['APPROVED', 'PENDING'] },
-          startDate: {
-            gte: new Date(Date.UTC(currentYear, 0, 1)),
-            lt: new Date(Date.UTC(currentYear + 1, 0, 1)),
-          },
+          OR: [
+            {
+              type: LeaveType.VACATION,
+              startDate: {
+                gte: new Date(Date.UTC(year, 0, 1)),
+                lt: new Date(Date.UTC(year + 1, 0, 1)),
+              },
+            },
+            {
+              type: { in: [...ANNUAL_ENTITLEMENT_TYPES] },
+              annualUsages: { some: { year } },
+            },
+          ],
         },
         select: {
+          type: true,
           status: true,
           workingDays: true,
+          annualUsages: {
+            where: { year },
+            select: { workingDays: true },
+          },
         },
       },
     } satisfies Prisma.UserSelect;
@@ -123,10 +202,13 @@ export class LeaveRequestsService {
       throw new NotFoundException(`User ${userId} not found`);
     }
 
-    const used = user.leaveRequests
+    const vacationRequests = user.leaveRequests.filter(
+      (request) => request.type === LeaveType.VACATION,
+    );
+    const used = vacationRequests
       .filter((request) => request.status === LeaveStatus.APPROVED)
       .reduce((total, request) => total + request.workingDays, 0);
-    const pending = user.leaveRequests
+    const pending = vacationRequests
       .filter((request) => request.status === LeaveStatus.PENDING)
       .reduce((total, request) => total + request.workingDays, 0);
     const allowance = user.annualVacationAllowance;
@@ -136,6 +218,10 @@ export class LeaveRequestsService {
       used,
       pending,
       available: allowance - (used + pending),
+      entitlements: this.calculateEntitlementBalances(
+        user.childCount,
+        user.leaveRequests,
+      ),
     };
   }
 
@@ -177,10 +263,16 @@ export class LeaveRequestsService {
       }
     }
 
-    const workingDays = calculateWorkingDays(startDate, endDate, holidayDates, {
-      startAfternoon,
-      endMorning,
-    });
+    const annualUsages = calculateAnnualUsage(
+      startDate,
+      endDate,
+      holidayDates,
+      { startAfternoon, endMorning },
+    );
+    const workingDays = annualUsages.reduce(
+      (total, usage) => total + usage.workingDays,
+      0,
+    );
     if (workingDays <= 0) {
       throw new BadRequestException(
         'Leave request must include at least one working day',
@@ -218,9 +310,26 @@ export class LeaveRequestsService {
     }
 
     if (dto.type === LeaveType.VACATION) {
-      const balance = await this.getUserBalance(userId);
+      const balance = await this.getUserBalance(
+        userId,
+        startDate.getUTCFullYear(),
+      );
       if (workingDays > balance.available) {
         throw new BadRequestException('Insufficient vacation days available');
+      }
+    }
+    if (this.isAnnualEntitlementType(dto.type)) {
+      const balancesByYear = await this.getAnnualEntitlementBalances(
+        userId,
+        annualUsages.map((usage) => usage.year),
+      );
+      for (const usage of annualUsages) {
+        const balance = balancesByYear.get(usage.year)?.[dto.type];
+        if (!balance || usage.workingDays > balance.available) {
+          throw new BadRequestException(
+            `Insufficient ${this.leaveTypeLabel(dto.type)} days available for ${usage.year}`,
+          );
+        }
       }
     }
 
@@ -233,6 +342,9 @@ export class LeaveRequestsService {
         startAfternoon,
         endMorning,
         workingDays,
+        ...(this.isAnnualEntitlementType(dto.type)
+          ? { annualUsages: { create: annualUsages } }
+          : {}),
         reason: dto.reason,
         ...(dto.backupTeamLeaderId
           ? { backupTeamLeaderId: dto.backupTeamLeaderId }
@@ -471,6 +583,110 @@ export class LeaveRequestsService {
       throw new BadRequestException(
         'Backup reviewer must be an active team leader',
       );
+    }
+  }
+
+  private calculateEntitlementBalances(
+    childCount: number,
+    requests: Array<{
+      type: LeaveType;
+      status: LeaveStatus;
+      annualUsages: Array<{ workingDays: number }>;
+    }>,
+  ): AnnualEntitlementBalances {
+    const allowances: AnnualEntitlementBalances = {
+      [LeaveType.CHILD_SICK]: this.emptyBalance(childCount * 15),
+      [LeaveType.EDUCATIONAL_LEAVE]: this.emptyBalance(5),
+      [LeaveType.FAMILY_CARE]: this.emptyBalance(10),
+    };
+
+    for (const request of requests) {
+      if (!this.isAnnualEntitlementType(request.type)) {
+        continue;
+      }
+      const amount = request.annualUsages.reduce(
+        (total, usage) => total + usage.workingDays,
+        0,
+      );
+      allowances[request.type][
+        request.status === LeaveStatus.APPROVED ? 'used' : 'pending'
+      ] += amount;
+    }
+
+    for (const balance of Object.values(allowances)) {
+      balance.available = balance.allowance - balance.used - balance.pending;
+    }
+    return allowances;
+  }
+
+  private async getAnnualEntitlementBalances(
+    userId: string,
+    years: number[],
+  ): Promise<Map<number, AnnualEntitlementBalances>> {
+    const uniqueYears = [...new Set(years)];
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        childCount: true,
+        leaveRequests: {
+          where: {
+            type: { in: [...ANNUAL_ENTITLEMENT_TYPES] },
+            status: { in: [LeaveStatus.APPROVED, LeaveStatus.PENDING] },
+            annualUsages: { some: { year: { in: uniqueYears } } },
+          },
+          select: {
+            type: true,
+            status: true,
+            annualUsages: {
+              where: { year: { in: uniqueYears } },
+              select: { year: true, workingDays: true },
+            },
+          },
+        },
+      },
+    });
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+
+    const balancesByYear = new Map<number, AnnualEntitlementBalances>();
+    for (const year of uniqueYears) {
+      balancesByYear.set(
+        year,
+        this.calculateEntitlementBalances(
+          user.childCount,
+          user.leaveRequests.map((request) => ({
+            ...request,
+            annualUsages: request.annualUsages.filter(
+              (usage) => usage.year === year,
+            ),
+          })),
+        ),
+      );
+    }
+    return balancesByYear;
+  }
+
+  private emptyBalance(allowance: number): LeaveEntitlementBalance {
+    return { allowance, used: 0, pending: 0, available: allowance };
+  }
+
+  private isAnnualEntitlementType(
+    type: RequestableLeaveType | LeaveType,
+  ): type is AnnualEntitlementType {
+    return ANNUAL_ENTITLEMENT_TYPES.some(
+      (entitlementType) => type === entitlementType,
+    );
+  }
+
+  private leaveTypeLabel(type: AnnualEntitlementType): string {
+    switch (type) {
+      case LeaveType.CHILD_SICK:
+        return 'Child Sick';
+      case LeaveType.EDUCATIONAL_LEAVE:
+        return 'Educational Leave';
+      case LeaveType.FAMILY_CARE:
+        return 'Family Care';
     }
   }
 }

@@ -3,10 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../../environments/environment';
-import { User } from '../../../core/models/models';
+import { AdminUser } from '../../../core/models/models';
 import { AdminUsers } from './users';
 
-function makeUser(id: string, fullName: string, options: Partial<User> = {}): User {
+function makeUser(id: string, fullName: string, options: Partial<AdminUser> = {}): AdminUser {
   return {
     id,
     email: `${fullName.toLowerCase().replaceAll(' ', '.')}@example.com`,
@@ -14,6 +14,7 @@ function makeUser(id: string, fullName: string, options: Partial<User> = {}): Us
     role: 'EMPLOYEE',
     teamLeaderId: null,
     annualVacationAllowance: 20,
+    childCount: 0,
     isActive: true,
     ...options,
   };
@@ -116,6 +117,7 @@ describe('AdminUsers', () => {
     setInput('#user-email', 'katherine@example.com');
     setInput('#user-password', 'password123');
     setInput('#user-vacation-quota', '25');
+    setInput('#user-child-count', '2');
 
     const role = dialog.querySelector('#user-role') as HTMLSelectElement;
     role.value = 'TEAM_LEADER';
@@ -137,6 +139,7 @@ describe('AdminUsers', () => {
       password: 'password123',
       role: 'TEAM_LEADER',
       annualVacationAllowance: 25,
+      childCount: 2,
       teamLeaderId: ada.id,
     });
     createRequest.flush({});
@@ -147,6 +150,7 @@ describe('AdminUsers', () => {
       makeUser('katherine-id', 'Katherine Johnson', {
         role: 'TEAM_LEADER',
         annualVacationAllowance: 25,
+        childCount: 2,
         teamLeaderId: ada.id,
       }),
     ]);
@@ -172,6 +176,9 @@ describe('AdminUsers', () => {
     activeToggle.checked = false;
     activeToggle.dispatchEvent(new Event('input', { bubbles: true }));
     activeToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    const childCount = dialog.querySelector('#user-child-count') as HTMLInputElement;
+    childCount.value = '3';
+    childCount.dispatchEvent(new Event('input', { bubbles: true }));
     const leader = dialog.querySelector('#user-team-leader') as HTMLSelectElement;
     leader.value = '';
     leader.dispatchEvent(new Event('input', { bubbles: true }));
@@ -186,6 +193,7 @@ describe('AdminUsers', () => {
       fullName: grace.fullName,
       role: grace.role,
       annualVacationAllowance: grace.annualVacationAllowance,
+      childCount: 3,
       teamLeaderId: null,
       isActive: false,
     });
@@ -194,6 +202,7 @@ describe('AdminUsers', () => {
       ada,
       makeUser(grace.id, grace.fullName, {
         teamLeaderId: null,
+        childCount: 3,
         isActive: false,
       }),
       inactive,

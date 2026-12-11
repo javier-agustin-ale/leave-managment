@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormField, disabled, email, form, min, minLength, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
-import { Role, User } from '../../../core/models/models';
+import { AdminUser, Role } from '../../../core/models/models';
 import {
   CreateUserPayload,
   UpdateUserPayload,
@@ -17,6 +17,7 @@ interface UserDraft {
   password: string;
   role: Role;
   annualVacationAllowance: number;
+  childCount: number;
   teamLeaderId: string;
   isActive: boolean;
 }
@@ -27,6 +28,7 @@ const EMPTY_DRAFT: UserDraft = {
   password: '',
   role: 'EMPLOYEE',
   annualVacationAllowance: 20,
+  childCount: 0,
   teamLeaderId: '',
   isActive: true,
 };
@@ -39,13 +41,13 @@ const EMPTY_DRAFT: UserDraft = {
 export class AdminUsers {
   private readonly usersService = inject(UsersService);
 
-  protected readonly users = signal<User[] | null>(null);
+  protected readonly users = signal<AdminUser[] | null>(null);
   protected readonly isLoading = signal(true);
   protected readonly loadError = signal<string | null>(null);
   protected readonly searchTerm = signal('');
   protected readonly roleFilter = signal<RoleFilter>('ALL');
   protected readonly showInactive = signal(false);
-  protected readonly editingUser = signal<User | null>(null);
+  protected readonly editingUser = signal<AdminUser | null>(null);
   protected readonly userDraft = signal<UserDraft>({ ...EMPTY_DRAFT });
   protected readonly isUserModalOpen = signal(false);
   protected readonly isSubmitting = signal(false);
@@ -67,6 +69,9 @@ export class AdminUsers {
     });
     min(path.annualVacationAllowance, 0, {
       message: 'Vacation quota cannot be negative.',
+    });
+    min(path.childCount, 0, {
+      message: 'Number of children cannot be negative.',
     });
     disabled(path.email, { when: () => this.editingUser() !== null });
   });
@@ -125,7 +130,7 @@ export class AdminUsers {
     this.isUserModalOpen.set(true);
   }
 
-  protected openEditModal(user: User): void {
+  protected openEditModal(user: AdminUser): void {
     this.editingUser.set(user);
     this.userDraft.set({
       fullName: user.fullName,
@@ -133,6 +138,7 @@ export class AdminUsers {
       password: '',
       role: user.role,
       annualVacationAllowance: user.annualVacationAllowance,
+      childCount: user.childCount,
       teamLeaderId: user.teamLeaderId ?? '',
       isActive: this.isActive(user),
     });
@@ -166,6 +172,7 @@ export class AdminUsers {
         fullName: draft.fullName.trim(),
         role: draft.role,
         annualVacationAllowance: draft.annualVacationAllowance,
+        childCount: draft.childCount,
         teamLeaderId: draft.teamLeaderId || null,
         isActive: draft.isActive,
       };
@@ -187,6 +194,7 @@ export class AdminUsers {
       fullName: draft.fullName.trim(),
       role: draft.role,
       annualVacationAllowance: draft.annualVacationAllowance,
+      childCount: draft.childCount,
       ...(draft.teamLeaderId ? { teamLeaderId: draft.teamLeaderId } : {}),
     };
     this.usersService
@@ -200,7 +208,7 @@ export class AdminUsers {
       });
   }
 
-  protected deactivateUser(user: User): void {
+  protected deactivateUser(user: AdminUser): void {
     if (
       !this.isActive(user) ||
       this.deactivatingUserId() !== null ||
@@ -255,11 +263,11 @@ export class AdminUsers {
     this.successMessage.set(null);
   }
 
-  protected isActive(user: User): boolean {
+  protected isActive(user: AdminUser): boolean {
     return user.isActive !== false;
   }
 
-  protected teamLeaderName(user: User): string {
+  protected teamLeaderName(user: AdminUser): string {
     if (user.teamLeader) {
       return user.teamLeader.fullName;
     }

@@ -3,17 +3,30 @@ import { LeaveType } from '@prisma/client';
 import {
   IsBoolean,
   IsDateString,
-  IsEnum,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
   ValidateIf,
 } from 'class-validator';
 
+export const REQUESTABLE_LEAVE_TYPES = [
+  LeaveType.VACATION,
+  LeaveType.SICK,
+  LeaveType.CHILD_SICK,
+  LeaveType.EDUCATIONAL_LEAVE,
+  LeaveType.FAMILY_CARE,
+] as const;
+
+export type RequestableLeaveType = (typeof REQUESTABLE_LEAVE_TYPES)[number];
+
 export class CreateLeaveRequestDto {
-  @ApiProperty({ enum: LeaveType, enumName: 'LeaveType' })
-  @IsEnum(LeaveType)
-  type!: LeaveType;
+  @ApiProperty({
+    enum: REQUESTABLE_LEAVE_TYPES,
+    enumName: 'RequestableLeaveType',
+  })
+  @IsIn(REQUESTABLE_LEAVE_TYPES)
+  type!: RequestableLeaveType;
 
   @ApiProperty({ format: 'date-time' })
   @IsDateString()

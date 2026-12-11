@@ -1,6 +1,10 @@
 export type Role = 'EMPLOYEE' | 'TEAM_LEADER' | 'ADMINISTRATOR';
 
-export type LeaveType = 'VACATION' | 'SICK' | 'PERSONAL';
+export type LeaveType =
+  'VACATION' | 'SICK' | 'CHILD_SICK' | 'EDUCATIONAL_LEAVE' | 'FAMILY_CARE' | 'PERSONAL';
+
+export type RequestableLeaveType = Exclude<LeaveType, 'PERSONAL'>;
+export type EntitlementLeaveType = 'CHILD_SICK' | 'EDUCATIONAL_LEAVE' | 'FAMILY_CARE';
 
 export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
@@ -17,6 +21,10 @@ export interface User {
   annualVacationAllowance: number;
   isActive?: boolean;
   teamLeader?: TeamLeaderSummary | null;
+}
+
+export interface AdminUser extends User {
+  childCount: number;
 }
 
 export interface TeamLeaderSummary {
@@ -66,7 +74,15 @@ export interface UserAvailability extends User {
   presenceStatus: AvailabilityStatus;
 }
 
-export interface VacationBalance {
+export interface LeaveBalances {
+  allowance: number;
+  used: number;
+  pending: number;
+  available: number;
+  entitlements: Record<EntitlementLeaveType, LeaveEntitlementBalance>;
+}
+
+export interface LeaveEntitlementBalance {
   allowance: number;
   used: number;
   pending: number;

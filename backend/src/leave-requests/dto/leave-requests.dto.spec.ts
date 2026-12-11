@@ -36,6 +36,30 @@ describe('Leave request DTOs', () => {
     ).not.toHaveLength(0);
   });
 
+  it('does not allow creating legacy Personal requests', () => {
+    const dto = Object.assign(new CreateLeaveRequestDto(), {
+      type: LeaveType.PERSONAL,
+      startDate: '2026-03-09',
+      endDate: '2026-03-09',
+    });
+
+    expect(validateSync(dto)).not.toHaveLength(0);
+  });
+
+  it.each([
+    LeaveType.CHILD_SICK,
+    LeaveType.EDUCATIONAL_LEAVE,
+    LeaveType.FAMILY_CARE,
+  ])('accepts the new requestable leave type %s', (type) => {
+    const dto = Object.assign(new CreateLeaveRequestDto(), {
+      type,
+      startDate: '2026-03-09',
+      endDate: '2026-03-09',
+    });
+
+    expect(validateSync(dto)).toHaveLength(0);
+  });
+
   it('only accepts approved or rejected reviews', () => {
     const dto = Object.assign(new ReviewLeaveRequestDto(), {
       status: LeaveStatus.APPROVED,

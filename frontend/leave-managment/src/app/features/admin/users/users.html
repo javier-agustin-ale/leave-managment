@@ -198,6 +198,7 @@
                 <th scope="col" class="px-4 py-3.5">Role</th>
                 <th scope="col" class="px-4 py-3.5">Team Leader</th>
                 <th scope="col" class="px-4 py-3.5">Annual Vacation Quota</th>
+                <th scope="col" class="px-4 py-3.5">Children</th>
                 <th scope="col" class="px-4 py-3.5">Status</th>
                 <th scope="col" class="px-5 py-3.5 text-right">Actions</th>
               </tr>
@@ -241,6 +242,7 @@
                       {{ user.annualVacationAllowance }} days
                     </span>
                   </td>
+                  <td class="px-4 py-4 text-sm text-slate-600">{{ user.childCount }}</td>
                   <td class="px-4 py-4">
                     @if (isActive(user)) {
                       <span
@@ -445,6 +447,24 @@
               ) {
                 <p class="mt-1.5 text-sm text-rose-600">
                   {{ userForm.annualVacationAllowance().errors()[0]?.message }}
+                </p>
+              }
+            </div>
+
+            <div>
+              <label for="user-child-count" class="mb-2 block text-sm font-semibold text-slate-700">
+                Number of children
+              </label>
+              <input
+                id="user-child-count"
+                type="number"
+                step="1"
+                [formField]="userForm.childCount"
+                class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              />
+              @if (userForm.childCount().touched() && userForm.childCount().invalid()) {
+                <p class="mt-1.5 text-sm text-rose-600">
+                  {{ userForm.childCount().errors()[0]?.message }}
                 </p>
               }
             </div>

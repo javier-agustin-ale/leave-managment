@@ -29,6 +29,11 @@ const userSelect = {
   },
 } satisfies Prisma.UserSelect;
 
+const adminUserSelect = {
+  ...userSelect,
+  childCount: true,
+} satisfies Prisma.UserSelect;
+
 const availabilityUserSelect = {
   ...userSelect,
   leaveRequests: {
@@ -47,7 +52,7 @@ const availabilityUserSelect = {
   },
 } satisfies Prisma.UserSelect;
 
-type UserRecord = Prisma.UserGetPayload<{ select: typeof userSelect }>;
+type UserRecord = Prisma.UserGetPayload<{ select: typeof adminUserSelect }>;
 type AvailabilityRecord = Prisma.UserGetPayload<{
   select: typeof availabilityUserSelect;
 }>;
@@ -73,15 +78,16 @@ export class UsersService {
         fullName: dto.fullName,
         role: dto.role,
         annualVacationAllowance: dto.annualVacationAllowance ?? 20,
+        childCount: dto.childCount ?? 0,
         teamLeaderId: dto.teamLeaderId,
       },
-      select: userSelect,
+      select: adminUserSelect,
     });
   }
 
   list(): Promise<UserRecord[]> {
     return this.prisma.user.findMany({
-      select: userSelect,
+      select: adminUserSelect,
       orderBy: { fullName: 'asc' },
     });
   }
@@ -99,10 +105,11 @@ export class UsersService {
         fullName: dto.fullName,
         role: dto.role,
         annualVacationAllowance: dto.annualVacationAllowance,
+        childCount: dto.childCount,
         teamLeaderId: dto.teamLeaderId,
         isActive: dto.isActive,
       },
-      select: userSelect,
+      select: adminUserSelect,
     });
   }
 
@@ -112,7 +119,7 @@ export class UsersService {
     return this.prisma.user.update({
       where: { id },
       data: { isActive: false },
-      select: userSelect,
+      select: adminUserSelect,
     });
   }
 

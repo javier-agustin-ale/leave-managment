@@ -191,6 +191,12 @@ export class TeamApprovals {
         return 'Personal Day';
       case 'SICK':
         return 'Sick Leave';
+      case 'CHILD_SICK':
+        return 'Child Sick';
+      case 'EDUCATIONAL_LEAVE':
+        return 'Educational Leave';
+      case 'FAMILY_CARE':
+        return 'Family Care';
     }
   }
 
@@ -202,6 +208,12 @@ export class TeamApprovals {
         return 'bg-violet-50 text-violet-700';
       case 'SICK':
         return 'bg-sky-50 text-sky-700';
+      case 'CHILD_SICK':
+        return 'bg-rose-50 text-rose-700';
+      case 'EDUCATIONAL_LEAVE':
+        return 'bg-amber-50 text-amber-700';
+      case 'FAMILY_CARE':
+        return 'bg-teal-50 text-teal-700';
     }
   }
 
