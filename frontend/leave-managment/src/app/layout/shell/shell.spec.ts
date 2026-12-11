@@ -53,9 +53,18 @@ describe('Shell', () => {
 
   it('shows team approvals only to team leaders', () => {
     createShell({ ...employee, role: 'TEAM_LEADER' });
+    const request = httpTestingController.expectOne(
+      `${environment.apiUrl}/leave-requests/team-pending`,
+    );
+    request.flush([{ id: 'request-1' }]);
+    fixture.detectChanges();
+
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
     expect(navigation).toContain('My Space');
     expect(navigation).toContain('Team Approvals');
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="1 pending team requests"]')?.textContent,
+    ).toContain('1');
     expect(navigation).not.toContain('Company Availability');
     expect(navigation).not.toContain('Manage Users');
   });

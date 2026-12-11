@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../environments/environment';
 import { LeaveRequest } from '../../core/models/models';
+import { LeaveRequestsService } from '../../core/services/leave-requests.service';
 import { TeamApprovals } from './team-approvals';
 
 function makeRequest(id: string, fullName: string, workingDays = 5): LeaveRequest {
@@ -31,6 +32,7 @@ function makeRequest(id: string, fullName: string, workingDays = 5): LeaveReques
 
 describe('TeamApprovals', () => {
   let httpTestingController: HttpTestingController;
+  let leaveRequestsService: LeaveRequestsService;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -38,6 +40,7 @@ describe('TeamApprovals', () => {
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     httpTestingController = TestBed.inject(HttpTestingController);
+    leaveRequestsService = TestBed.inject(LeaveRequestsService);
   });
 
   afterEach(() => {
@@ -57,6 +60,7 @@ describe('TeamApprovals', () => {
     expect(initialRequest.request.method).toBe('GET');
     initialRequest.flush([]);
     fixture.detectChanges();
+    expect(leaveRequestsService.teamPendingRequestCount()).toBe(0);
 
     expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Team Approvals');
     expect(
@@ -74,6 +78,7 @@ describe('TeamApprovals', () => {
       makeRequest('request-2', 'Grace Hopper'),
     ]);
     fixture.detectChanges();
+    expect(leaveRequestsService.teamPendingRequestCount()).toBe(2);
 
     expect(
       fixture.nativeElement.querySelector('[aria-label="Team approval summary"]').textContent,
@@ -116,6 +121,7 @@ describe('TeamApprovals', () => {
     });
     reviewRequest.flush({});
     fixture.detectChanges();
+    expect(leaveRequestsService.teamPendingRequestCount()).toBe(1);
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Request approved');
     expect(

@@ -53,7 +53,10 @@ export class TeamApprovals {
       .getTeamPendingRequests()
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
-        next: (requests) => this.pendingRequests.set(requests),
+        next: (requests) => {
+          this.pendingRequests.set(requests);
+          this.leaveRequestsService.setTeamPendingRequestCount(requests.length);
+        },
         error: (error: unknown) => {
           this.error.set(this.getErrorMessage(error));
         },
@@ -100,10 +103,12 @@ export class TeamApprovals {
       .pipe(finalize(() => this.isSubmittingReview.set(false)))
       .subscribe({
         next: () => {
-          this.pendingRequests.update(
-            (requests) =>
-              requests?.filter((pendingRequest) => pendingRequest.id !== review.request.id) ?? null,
-          );
+          this.pendingRequests.update((requests) => {
+            const remainingRequests =
+              requests?.filter((pendingRequest) => pendingRequest.id !== review.request.id) ?? null;
+            this.leaveRequestsService.setTeamPendingRequestCount(remainingRequests?.length ?? 0);
+            return remainingRequests;
+          });
           this.successMessage.set(
             review.status === 'APPROVED' ? 'Request approved' : 'Request rejected',
           );

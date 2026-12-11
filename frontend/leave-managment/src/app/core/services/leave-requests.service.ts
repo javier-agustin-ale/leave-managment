@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
@@ -23,6 +23,12 @@ export interface CreateLeaveRequestPayload {
 export class LeaveRequestsService {
   private readonly http = inject(HttpClient);
   private readonly endpoint = `${environment.apiUrl}/leave-requests`;
+
+  readonly teamPendingRequestCount = signal<number | null>(null);
+
+  setTeamPendingRequestCount(count: number): void {
+    this.teamPendingRequestCount.set(count);
+  }
 
   getMyBalance(): Observable<VacationBalance> {
     return this.http.get<VacationBalance>(`${this.endpoint}/my-balance`);
