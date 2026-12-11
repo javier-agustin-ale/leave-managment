@@ -459,7 +459,7 @@
                 class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
               >
                 <option value="">No Team Leader</option>
-                @for (leader of activeUsers(); track leader.id) {
+                @for (leader of activeLeaders(); track leader.id) {
                   <option [value]="leader.id">{{ leader.fullName }} · {{ leader.role }}</option>
                 }
               </select>
