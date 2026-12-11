@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { Role } from '../../core/models/models';
+import { LeaveRequestsService } from '../../core/services/leave-requests.service';
 
 type NavigationIcon = 'space' | 'approvals' | 'availability' | 'users';
 
@@ -26,9 +27,12 @@ const ROLE_LABELS: Record<Role, string> = {
 })
 export class Shell {
   private readonly authService = inject(AuthService);
+  private readonly leaveRequestsService = inject(LeaveRequestsService);
 
   protected readonly isSidebarOpen = signal(false);
   protected readonly currentUser = this.authService.currentUser;
+  protected readonly teamPendingRequestCount =
+    this.leaveRequestsService.teamPendingRequestCount;
   protected readonly roleLabel = computed(() => {
     const role = this.authService.userRole();
     return role ? ROLE_LABELS[role] : 'Guest';
@@ -73,6 +77,17 @@ export class Shell {
       .join('')
       .toUpperCase();
   });
+
+  constructor() {
+    if (this.authService.userRole() === 'TEAM_LEADER') {
+      this.leaveRequestsService.getTeamPendingRequests().subscribe({
+        next: (requests) =>
+          this.leaveRequestsService.setTeamPendingRequestCount(requests.length),
+        error: (error: unknown) =>
+          console.error('Failed to load pending team request count', error),
+      });
+    }
+  }
 
   protected toggleSidebar(): void {
     this.isSidebarOpen.update((isOpen) => !isOpen);
