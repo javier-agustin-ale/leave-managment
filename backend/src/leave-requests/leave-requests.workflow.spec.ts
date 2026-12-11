@@ -23,19 +23,22 @@ describe('LeaveRequestsService workflows', () => {
     vi.clearAllMocks();
     findMany.mockResolvedValue([]);
     getPublicHolidays.mockResolvedValue([]);
-    service = new LeaveRequestsService({
-      user: { findUnique: findUniqueUser, findFirst: findFirstUser },
-      leaveRequest: {
-        findMany,
-        findFirst,
-        findUnique: findUniqueRequest,
-        create,
-        update,
-        updateMany,
-      },
-    } as unknown as PrismaService, {
-      getPublicHolidays,
-    } as unknown as HolidaysService);
+    service = new LeaveRequestsService(
+      {
+        user: { findUnique: findUniqueUser, findFirst: findFirstUser },
+        leaveRequest: {
+          findMany,
+          findFirst,
+          findUnique: findUniqueRequest,
+          create,
+          update,
+          updateMany,
+        },
+      } as unknown as PrismaService,
+      {
+        getPublicHolidays,
+      } as unknown as HolidaysService,
+    );
   });
 
   it('creates a vacation request with calculated working days', async () => {
@@ -53,6 +56,7 @@ describe('LeaveRequestsService workflows', () => {
     ]);
     findUniqueUser.mockResolvedValue({
       annualVacationAllowance: 20,
+      childCount: 0,
       leaveRequests: [],
     });
     create.mockResolvedValue(request);
@@ -125,6 +129,105 @@ describe('LeaveRequestsService workflows', () => {
     expect(findUniqueUser).not.toHaveBeenCalled();
   });
 
+  it('reserves pending annual entitlement usage when validating a new request', async () => {
+    findUniqueUser.mockResolvedValue({
+      childCount: 0,
+      leaveRequests: [
+        {
+          type: LeaveType.EDUCATIONAL_LEAVE,
+          status: LeaveStatus.PENDING,
+          annualUsages: [{ year: 2026, workingDays: 1 }],
+        },
+      ],
+    });
+
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.EDUCATIONAL_LEAVE,
+        startDate: '2026-03-09',
+        endDate: '2026-03-13',
+      }),
+    ).rejects.toThrow('Insufficient Educational Leave days available for 2026');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('calculates Child Sick allowance from the administrator-managed child count', async () => {
+    findUniqueUser.mockResolvedValue({
+      childCount: 1,
+      leaveRequests: [
+        {
+          type: LeaveType.CHILD_SICK,
+          status: LeaveStatus.APPROVED,
+          annualUsages: [{ year: 2026, workingDays: 15 }],
+        },
+      ],
+    });
+
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.CHILD_SICK,
+        startDate: '2026-03-09',
+        endDate: '2026-03-09',
+      }),
+    ).rejects.toThrow('Insufficient Child Sick days available for 2026');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('persists entitlement usage split by calendar year and excludes holidays', async () => {
+    getPublicHolidays.mockImplementation(async (year: number) =>
+      year === 2027
+        ? [{ date: '2027-01-01', localName: 'New Year', name: 'New Year' }]
+        : [],
+    );
+    findUniqueUser.mockResolvedValue({ childCount: 0, leaveRequests: [] });
+    create.mockResolvedValue({ id: 'request-id', workingDays: 2 });
+
+    await service.createLeaveRequest('user-id', {
+      type: LeaveType.FAMILY_CARE,
+      startDate: '2026-12-31',
+      endDate: '2027-01-04',
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        workingDays: 2,
+        annualUsages: {
+          create: [
+            { year: 2026, workingDays: 1 },
+            { year: 2027, workingDays: 1 },
+          ],
+        },
+      }),
+    });
+  });
+
+  it('enforces each annual quota independently for a cross-year request', async () => {
+    getPublicHolidays.mockImplementation(async (year: number) =>
+      year === 2027
+        ? [{ date: '2027-01-01', localName: 'New Year', name: 'New Year' }]
+        : [],
+    );
+    findUniqueUser.mockResolvedValue({
+      childCount: 0,
+      leaveRequests: [
+        {
+          type: LeaveType.FAMILY_CARE,
+          status: LeaveStatus.PENDING,
+          annualUsages: [{ year: 2026, workingDays: 10 }],
+        },
+      ],
+    });
+
+    await expect(
+      service.createLeaveRequest('user-id', {
+        type: LeaveType.FAMILY_CARE,
+        startDate: '2026-12-31',
+        endDate: '2027-01-04',
+      }),
+    ).rejects.toThrow('Insufficient Family Care days available for 2026');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('allows an afternoon request when the existing request covers only the morning', async () => {
     findMany.mockResolvedValue([
       {
@@ -176,21 +279,21 @@ describe('LeaveRequestsService workflows', () => {
 
   it('rejects invalid date ranges, weekends, overlaps, and insufficient balance', async () => {
     const validDto: CreateLeaveRequestDto = {
-      type: LeaveType.PERSONAL,
+      type: LeaveType.SICK,
       startDate: '2026-03-09',
       endDate: '2026-03-09',
     };
 
     await expect(
       service.createLeaveRequest('user-id', {
-        type: LeaveType.PERSONAL,
+        type: LeaveType.SICK,
         startDate: '2026-03-10',
         endDate: '2026-03-09',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       service.createLeaveRequest('user-id', {
-        type: LeaveType.PERSONAL,
+        type: LeaveType.SICK,
         startDate: '2026-03-07',
         endDate: '2026-03-08',
       }),
@@ -198,7 +301,7 @@ describe('LeaveRequestsService workflows', () => {
     expect(findMany).not.toHaveBeenCalled();
     await expect(
       service.createLeaveRequest('user-id', {
-        type: LeaveType.PERSONAL,
+        type: LeaveType.SICK,
         startDate: '2026-03-09',
         endDate: '2026-03-09',
         startAfternoon: true,
@@ -225,6 +328,7 @@ describe('LeaveRequestsService workflows', () => {
     findMany.mockResolvedValue([]);
     findUniqueUser.mockResolvedValue({
       annualVacationAllowance: 1,
+      childCount: 0,
       leaveRequests: [],
     });
     await expect(
@@ -244,7 +348,7 @@ describe('LeaveRequestsService workflows', () => {
     create.mockResolvedValue({ id: 'request-id' });
 
     await service.createLeaveRequest('user-id', {
-      type: LeaveType.PERSONAL,
+      type: LeaveType.SICK,
       startDate: '2026-03-09',
       endDate: '2026-03-09',
       backupTeamLeaderId: 'backup-leader-id',
@@ -268,7 +372,7 @@ describe('LeaveRequestsService workflows', () => {
     findUniqueUser.mockResolvedValue({ teamLeaderId: 'primary-leader-id' });
     await expect(
       service.createLeaveRequest('user-id', {
-        type: LeaveType.PERSONAL,
+        type: LeaveType.SICK,
         startDate: '2026-03-10',
         endDate: '2026-03-10',
         backupTeamLeaderId: 'primary-leader-id',
@@ -276,7 +380,7 @@ describe('LeaveRequestsService workflows', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       service.createLeaveRequest('user-id', {
-        type: LeaveType.PERSONAL,
+        type: LeaveType.SICK,
         startDate: '2026-03-10',
         endDate: '2026-03-10',
         backupTeamLeaderId: 'user-id',

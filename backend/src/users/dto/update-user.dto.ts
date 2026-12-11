@@ -29,8 +29,16 @@ export class UpdateUserDto {
   @Min(0)
   annualVacationAllowance?: number;
 
+  @ApiPropertyOptional({ minimum: 0 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  childCount?: number;
+
   @ApiPropertyOptional({ format: 'uuid', nullable: true })
-  @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
+  @ValidateIf(
+    (_object, value: unknown) => value !== undefined && value !== null,
+  )
   @IsUUID()
   teamLeaderId?: string | null;
 

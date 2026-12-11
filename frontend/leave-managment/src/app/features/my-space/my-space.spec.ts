@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../environments/environment';
-import { LeaveRequest, LeaveStatus } from '../../core/models/models';
+import { LeaveBalances, LeaveRequest, LeaveStatus } from '../../core/models/models';
 import { MySpace } from './my-space';
 
 function firstMondayOfCurrentMonth(): string {
@@ -23,10 +23,26 @@ function addDays(dateValue: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+function makeBalance(overrides: Partial<LeaveBalances> = {}): LeaveBalances {
+  return {
+    allowance: 20,
+    used: 0,
+    pending: 0,
+    available: 20,
+    entitlements: {
+      CHILD_SICK: { allowance: 0, used: 0, pending: 0, available: 0 },
+      EDUCATIONAL_LEAVE: { allowance: 5, used: 0, pending: 0, available: 5 },
+      FAMILY_CARE: { allowance: 10, used: 0, pending: 0, available: 10 },
+    },
+    ...overrides,
+  };
+}
+
 describe('MySpace request calendar', () => {
   let httpTestingController: HttpTestingController;
   const leaveEndpoint = `${environment.apiUrl}/leave-requests`;
   const holidaysEndpoint = `${environment.apiUrl}/holidays`;
+  const currentYear = new Date().getUTCFullYear();
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -63,12 +79,12 @@ describe('MySpace request calendar', () => {
     };
   }
 
-  function createPage(requests: LeaveRequest[] = []) {
+  function createPage(requests: LeaveRequest[] = [], balance: LeaveBalances = makeBalance()) {
     const fixture = TestBed.createComponent(MySpace);
     fixture.detectChanges();
     httpTestingController
-      .expectOne(`${leaveEndpoint}/my-balance`)
-      .flush({ allowance: 20, used: 0, pending: 0, available: 20 });
+      .expectOne(`${leaveEndpoint}/my-balance?year=${currentYear}`)
+      .flush(balance);
     httpTestingController.expectOne(`${leaveEndpoint}/my-requests`).flush(requests);
     fixture.detectChanges();
     return fixture;
@@ -84,9 +100,7 @@ describe('MySpace request calendar', () => {
     expect(requestButton).toBeDefined();
     requestButton?.click();
     fixture.detectChanges();
-    httpTestingController
-      .expectOne(`${leaveEndpoint}/backup-reviewers`)
-      .flush(backupReviewers);
+    httpTestingController.expectOne(`${leaveEndpoint}/backup-reviewers`).flush(backupReviewers);
   }
 
   function loadHolidays(year: number, dates: string[] = []): void {
@@ -123,8 +137,8 @@ describe('MySpace request calendar', () => {
 
   function flushRefresh(fixture: ReturnType<typeof createPage>): void {
     httpTestingController
-      .expectOne(`${leaveEndpoint}/my-balance`)
-      .flush({ allowance: 20, used: 0, pending: 0, available: 20 });
+      .expectOne(`${leaveEndpoint}/my-balance?year=${currentYear}`)
+      .flush(makeBalance());
     httpTestingController.expectOne(`${leaveEndpoint}/my-requests`).flush([]);
     fixture.detectChanges();
   }
@@ -154,6 +168,121 @@ describe('MySpace request calendar', () => {
     expect(summary.textContent).toContain('working day');
     expect(summary.textContent).toContain('Weekends and public holidays are never counted');
     expect(submitButton(fixture).disabled).toBe(false);
+  });
+
+  it('shows annual entitlement balances and prevents requests beyond available days', () => {
+    const balance = makeBalance({
+      entitlements: {
+        CHILD_SICK: { allowance: 30, used: 0, pending: 0, available: 30 },
+        EDUCATIONAL_LEAVE: { allowance: 5, used: 0, pending: 1, available: 4 },
+        FAMILY_CARE: { allowance: 10, used: 0, pending: 0, available: 10 },
+      },
+    });
+    const fixture = createPage([], balance);
+    expect(fixture.nativeElement.textContent).toContain('Educational Leave');
+    expect(fixture.nativeElement.textContent).toContain('4');
+
+    openRequestModal(fixture);
+    const year = new Date().getUTCFullYear();
+    loadHolidays(year);
+    const educationLeave = fixture.nativeElement.querySelector(
+      'input[type="radio"][value="EDUCATIONAL_LEAVE"]',
+    ) as HTMLInputElement;
+    educationLeave.click();
+    fixture.detectChanges();
+
+    const startDate = firstMondayOfCurrentMonth();
+    clickDate(fixture, startDate);
+    clickDate(fixture, addDays(startDate, 4));
+
+    expect(fixture.nativeElement.textContent).toContain('Exceeds your available balance of 4 days');
+    expect(submitButton(fixture).disabled).toBe(true);
+  });
+
+  it('navigates balance years without allowing years before the current year', () => {
+    const fixture = createPage();
+    const previousButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Previous year"]',
+    ) as HTMLButtonElement;
+    const nextButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Next year"]',
+    ) as HTMLButtonElement;
+    expect(previousButton.disabled).toBe(true);
+
+    nextButton.click();
+    fixture.detectChanges();
+    httpTestingController
+      .expectOne(`${leaveEndpoint}/my-balance?year=${currentYear + 1}`)
+      .flush(makeBalance({ allowance: 25, available: 25 }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(String(currentYear + 1));
+    expect(previousButton.disabled).toBe(false);
+
+    previousButton.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(String(currentYear));
+    expect(previousButton.disabled).toBe(true);
+  });
+
+  it('loads the balance for the year selected in a leave request', () => {
+    const fixture = createPage();
+    openRequestModal(fixture);
+    loadHolidays(currentYear);
+
+    const monthsUntilNextYear = 12 - new Date().getUTCMonth();
+    const nextMonthButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Next month"]',
+    ) as HTMLButtonElement;
+    for (let month = 0; month < monthsUntilNextYear; month += 1) {
+      nextMonthButton.click();
+      fixture.detectChanges();
+    }
+
+    loadHolidays(currentYear + 1);
+    const nextYearDate = Array.from(
+      fixture.nativeElement.querySelectorAll('button[data-date]') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => {
+      const date = button.getAttribute('data-date') ?? '';
+      const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+      return date.startsWith(`${currentYear + 1}-`) && weekday >= 1 && weekday <= 5;
+    });
+    expect(nextYearDate).toBeDefined();
+    nextYearDate?.click();
+    fixture.detectChanges();
+
+    httpTestingController
+      .expectOne(`${leaveEndpoint}/my-balance?year=${currentYear + 1}`)
+      .flush(makeBalance({ allowance: 25, available: 25 }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('24 of 25 days');
+  });
+
+  it('shows the selected leave type as the only selected pill', () => {
+    const fixture = createPage();
+    openRequestModal(fixture);
+    loadHolidays(currentYear);
+
+    const vacation = fixture.nativeElement.querySelector(
+      'input[type="radio"][value="VACATION"]',
+    ) as HTMLInputElement;
+    const educationalLeave = fixture.nativeElement.querySelector(
+      'input[type="radio"][value="EDUCATIONAL_LEAVE"]',
+    ) as HTMLInputElement;
+    const vacationPill = vacation.nextElementSibling as HTMLElement;
+    const educationalLeavePill = educationalLeave.nextElementSibling as HTMLElement;
+
+    expect(vacationPill.classList.contains('bg-white')).toBe(false);
+    educationalLeave.click();
+    fixture.detectChanges();
+
+    expect(educationalLeave.checked).toBe(true);
+    expect(vacation.checked).toBe(false);
+    expect(vacationPill.classList.contains('bg-white')).toBe(false);
+    expect(vacationPill.classList.contains('text-violet-700')).toBe(false);
+    expect(vacationPill.classList.contains('shadow-sm')).toBe(false);
+    expect(vacationPill.classList.contains('ring-1')).toBe(false);
+    expect(educationalLeavePill.classList.contains('bg-white')).toBe(false);
   });
 
   it('marks approved leave, pending requests, and weekends distinctly', () => {
@@ -527,9 +656,7 @@ describe('MySpace request calendar', () => {
 
   it('submits a selected backup reviewer with a calendar leave request', () => {
     const fixture = createPage();
-    openRequestModal(fixture, [
-      { id: 'backup-leader-id', fullName: 'Backup Leader' },
-    ]);
+    openRequestModal(fixture, [{ id: 'backup-leader-id', fullName: 'Backup Leader' }]);
 
     const year = new Date().getUTCFullYear();
     loadHolidays(year);
@@ -583,9 +710,7 @@ describe('MySpace request calendar', () => {
       },
     ]);
 
-    expect(fixture.nativeElement.textContent).toContain(
-      'Decision by: Avery Leader',
-    );
+    expect(fixture.nativeElement.textContent).toContain('Decision by: Avery Leader');
     expect(fixture.nativeElement.textContent).toContain('Reviewer: Approved');
   });
 });

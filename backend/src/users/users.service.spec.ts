@@ -33,6 +33,7 @@ describe('UsersService', () => {
       fullName: 'Example Employee',
       role: Role.EMPLOYEE,
       annualVacationAllowance: 20,
+      childCount: 0,
       isActive: true,
       teamLeaderId: null,
       teamLeader: null,
@@ -51,8 +52,42 @@ describe('UsersService', () => {
     expect(hash).toHaveBeenCalledWith('plain-password', 10);
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ password: 'hashed-password' }),
+        data: expect.objectContaining({
+          password: 'hashed-password',
+          childCount: 0,
+        }),
         select: expect.not.objectContaining({ password: true }),
+      }),
+    );
+  });
+
+  it('creates and updates the administrator-managed child count', async () => {
+    const user = {
+      id: 'employee-id',
+      childCount: 2,
+    };
+    create.mockResolvedValue(user);
+    await usersService.create({
+      email: 'employee@example.com',
+      password: 'plain-password',
+      fullName: 'Example Employee',
+      role: Role.EMPLOYEE,
+      childCount: 2,
+    } as CreateUserDto);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ childCount: 2 }),
+        select: expect.objectContaining({ childCount: true }),
+      }),
+    );
+
+    findUnique.mockResolvedValue({ id: user.id });
+    update.mockResolvedValue({ ...user, childCount: 3 });
+    await usersService.update(user.id, { childCount: 3 } as UpdateUserDto);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ childCount: 3 }),
+        select: expect.objectContaining({ childCount: true }),
       }),
     );
   });

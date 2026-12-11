@@ -4,8 +4,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AvailabilityStatus,
+  AdminUser,
   Role,
-  User,
   UserAvailability,
 } from '../models/models';
 
@@ -15,6 +15,7 @@ export interface CreateUserPayload {
   fullName: string;
   role: Role;
   annualVacationAllowance?: number;
+  childCount?: number;
   teamLeaderId?: string;
 }
 
@@ -22,6 +23,7 @@ export interface UpdateUserPayload {
   fullName?: string;
   role?: Role;
   annualVacationAllowance?: number;
+  childCount?: number;
   teamLeaderId?: string | null;
   isActive?: boolean;
 }
@@ -38,20 +40,20 @@ export class UsersService {
   private readonly http = inject(HttpClient);
   private readonly endpoint = `${environment.apiUrl}/users`;
 
-  getUsers(): Observable<User[]> {
-    return this.http.get<User[]>(this.endpoint);
+  getUsers(): Observable<AdminUser[]> {
+    return this.http.get<AdminUser[]>(this.endpoint);
   }
 
-  createUser(payload: CreateUserPayload): Observable<User> {
-    return this.http.post<User>(this.endpoint, payload);
+  createUser(payload: CreateUserPayload): Observable<AdminUser> {
+    return this.http.post<AdminUser>(this.endpoint, payload);
   }
 
-  updateUser(id: string, payload: UpdateUserPayload): Observable<User> {
-    return this.http.patch<User>(`${this.endpoint}/${id}`, payload);
+  updateUser(id: string, payload: UpdateUserPayload): Observable<AdminUser> {
+    return this.http.patch<AdminUser>(`${this.endpoint}/${id}`, payload);
   }
 
-  deactivateUser(id: string): Observable<User> {
-    return this.http.delete<User>(`${this.endpoint}/${id}`);
+  deactivateUser(id: string): Observable<AdminUser> {
+    return this.http.delete<AdminUser>(`${this.endpoint}/${id}`);
   }
 
   getCompanyAvailability(

@@ -36,6 +36,12 @@ export class CreateUserDto {
   @Min(0)
   annualVacationAllowance?: number;
 
+  @ApiPropertyOptional({ default: 0, minimum: 0 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  childCount?: number;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsUUID()

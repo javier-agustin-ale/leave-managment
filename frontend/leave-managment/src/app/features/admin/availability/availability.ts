@@ -509,6 +509,12 @@ export class AdminAvailability {
         return 'Personal leave';
       case 'SICK':
         return 'Sick leave';
+      case 'CHILD_SICK':
+        return 'Child Sick';
+      case 'EDUCATIONAL_LEAVE':
+        return 'Educational Leave';
+      case 'FAMILY_CARE':
+        return 'Family Care';
     }
   }
 
@@ -520,6 +526,12 @@ export class AdminAvailability {
         return 'border-rose-300 bg-rose-200/90';
       case 'PERSONAL':
         return 'border-sky-300 bg-sky-200/90';
+      case 'CHILD_SICK':
+        return 'border-orange-300 bg-orange-200/90';
+      case 'EDUCATIONAL_LEAVE':
+        return 'border-amber-300 bg-amber-200/90';
+      case 'FAMILY_CARE':
+        return 'border-violet-300 bg-violet-200/90';
     }
   }
 
@@ -531,6 +543,12 @@ export class AdminAvailability {
         return 'text-rose-900';
       case 'PERSONAL':
         return 'text-sky-900';
+      case 'CHILD_SICK':
+        return 'text-orange-900';
+      case 'EDUCATIONAL_LEAVE':
+        return 'text-amber-900';
+      case 'FAMILY_CARE':
+        return 'text-violet-900';
     }
   }
 
