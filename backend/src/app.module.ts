@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { TrustedOriginGuard } from './auth/guards/trusted-origin.guard.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { LeaveRequestsModule } from './leave-requests/leave-requests.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -17,6 +18,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     HolidaysModule,
     LeaveRequestsModule,
+    NotificationsModule,
     UsersModule,
   ],
   controllers: [AppController],
