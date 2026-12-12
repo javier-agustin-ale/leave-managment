@@ -1,7 +1,8 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, ViewportScroller } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
+import { ActivatedRoute } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { LeaveRequest, LeaveType } from '../../core/models/models';
@@ -22,6 +23,9 @@ interface ReviewDraft {
 export class TeamApprovals {
   private readonly authService = inject(AuthService);
   private readonly leaveRequestsService = inject(LeaveRequestsService);
+  private readonly viewportScroller = inject(ViewportScroller);
+  private readonly requestedRequestId =
+    inject(ActivatedRoute).snapshot.queryParamMap.get('requestId');
 
   protected readonly isAdminReview = computed(
     () => this.authService.userRole() === 'ADMINISTRATOR',
@@ -76,6 +80,7 @@ export class TeamApprovals {
       .subscribe({
         next: (requests) => {
           this.pendingRequests.set(requests);
+          this.scrollToLinkedRequest(requests);
           if (this.isAdminReview()) {
             this.leaveRequestsService.setAdminPendingRequestCount(requests.length);
           } else {
@@ -215,6 +220,17 @@ export class TeamApprovals {
       case 'FAMILY_CARE':
         return 'bg-teal-50 text-teal-700';
     }
+  }
+
+  private scrollToLinkedRequest(requests: LeaveRequest[]): void {
+    const requestId = this.requestedRequestId;
+    if (!requestId || !requests.some((request) => request.id === requestId)) {
+      return;
+    }
+
+    setTimeout(() => {
+      this.viewportScroller.scrollToAnchor(`leave-request-${requestId}`);
+    });
   }
 
   private getErrorMessage(error: unknown): string {

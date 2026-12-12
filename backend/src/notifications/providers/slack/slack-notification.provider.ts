@@ -2,11 +2,16 @@ import { Injectable } from '@nestjs/common';
 import type { NotificationProvider } from '../../interfaces/notification-provider.interface.js';
 import type {
   NotificationDeliveryResult,
+  NotificationLink,
   NotificationMessage,
 } from '../../notifications.types.js';
 import { SlackIntegrationConfigurationService } from '../../slack-integration-configuration.service.js';
 
 const REQUEST_TIMEOUT_MS = 5_000;
+const MAX_SECTION_LENGTH = 3_000;
+const MAX_MESSAGE_LENGTH = 30_000;
+const MAX_FALLBACK_LENGTH = 39_000;
+const MAX_LINKS = 5;
 
 type SlackBlock =
   | {
@@ -16,6 +21,14 @@ type SlackBlock =
   | {
       type: 'section';
       text: { type: 'mrkdwn'; text: string };
+    }
+  | {
+      type: 'actions';
+      elements: Array<{
+        type: 'button';
+        text: { type: 'plain_text'; text: string; emoji: true };
+        url: string;
+      }>;
     };
 
 interface SlackWebhookPayload {
@@ -89,7 +102,13 @@ export class SlackNotificationProvider implements NotificationProvider {
   ): SlackWebhookPayload | null {
     const text = message.text.trim();
     const subject = message.subject?.trim();
-    if (!text || text.length > 3_000 || (subject && subject.length > 150)) {
+    const links = message.links ?? [];
+    if (
+      !text ||
+      Array.from(text).length > MAX_MESSAGE_LENGTH ||
+      (subject && subject.length > 150) ||
+      !this.hasValidLinks(links)
+    ) {
       return null;
     }
 
@@ -100,15 +119,80 @@ export class SlackNotificationProvider implements NotificationProvider {
         text: { type: 'plain_text', text: subject, emoji: true },
       });
     }
-    blocks.push({
-      type: 'section',
-      text: { type: 'mrkdwn', text: this.escapeMrkdwn(text) },
-    });
+    for (const section of this.splitSections(text)) {
+      blocks.push({
+        type: 'section',
+        text: { type: 'mrkdwn', text: this.escapeMrkdwn(section) },
+      });
+    }
+    if (links.length > 0) {
+      blocks.push({
+        type: 'actions',
+        elements: links.map((link) => ({
+          type: 'button',
+          text: { type: 'plain_text', text: link.label, emoji: true },
+          url: link.url,
+        })),
+      });
+    }
+
+    const fallbackText = [
+      subject,
+      text,
+      ...links.map(({ label, url }) => `${label}: ${url}`),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    if (fallbackText.length > MAX_FALLBACK_LENGTH || blocks.length > 50) {
+      return null;
+    }
 
     return {
-      text: subject ? `${subject}\n${text}` : text,
+      text: fallbackText,
       blocks,
     };
+  }
+
+  private hasValidLinks(links: NotificationLink[]): boolean {
+    if (links.length > MAX_LINKS) {
+      return false;
+    }
+
+    return links.every((link) => {
+      if (
+        !link.label.trim() ||
+        link.label.length > 75 ||
+        link.url.length > 3_000
+      ) {
+        return false;
+      }
+
+      try {
+        const url = new URL(link.url);
+        return (
+          (url.protocol === 'https:' || url.protocol === 'http:') &&
+          !url.username &&
+          !url.password
+        );
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  private splitSections(text: string): string[] {
+    const characters = Array.from(text);
+    const sections: string[] = [];
+    for (
+      let index = 0;
+      index < characters.length;
+      index += MAX_SECTION_LENGTH
+    ) {
+      sections.push(
+        characters.slice(index, index + MAX_SECTION_LENGTH).join(''),
+      );
+    }
+    return sections;
   }
 
   private escapeMrkdwn(text: string): string {

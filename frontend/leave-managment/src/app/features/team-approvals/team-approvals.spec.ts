@@ -1,8 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ViewportScroller } from '@angular/common';
+import {
+  ActivatedRoute,
+  convertToParamMap,
+  provideRouter,
+  type ParamMap,
+} from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/auth/auth.service';
 import { LeaveRequest } from '../../core/models/models';
@@ -35,11 +41,25 @@ function makeRequest(id: string, fullName: string, workingDays = 5): LeaveReques
 describe('TeamApprovals', () => {
   let httpTestingController: HttpTestingController;
   let leaveRequestsService: LeaveRequestsService;
+  let routeQueryParams: ParamMap;
 
   beforeEach(() => {
+    routeQueryParams = convertToParamMap({});
     TestBed.configureTestingModule({
       imports: [TeamApprovals],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            get snapshot() {
+              return { queryParamMap: routeQueryParams };
+            },
+          },
+        },
+      ],
     });
     httpTestingController = TestBed.inject(HttpTestingController);
     leaveRequestsService = TestBed.inject(LeaveRequestsService);
@@ -47,6 +67,25 @@ describe('TeamApprovals', () => {
 
   afterEach(() => {
     httpTestingController.verify();
+  });
+
+  it('scrolls to the request identified by the notification link', async () => {
+    routeQueryParams = convertToParamMap({ requestId: 'request-1' });
+    const viewportScroller = TestBed.inject(ViewportScroller);
+    const scrollToAnchor = vi
+      .spyOn(viewportScroller, 'scrollToAnchor')
+      .mockImplementation(() => {});
+    const fixture = TestBed.createComponent(TeamApprovals);
+    fixture.detectChanges();
+
+    httpTestingController
+      .expectOne(`${environment.apiUrl}/leave-requests/team-pending`)
+      .flush([makeRequest('request-1', 'Ada Lovelace')]);
+    fixture.detectChanges();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(fixture.nativeElement.querySelector('#leave-request-request-1')).not.toBeNull();
+    expect(scrollToAnchor).toHaveBeenCalledExactlyOnceWith('leave-request-request-1');
   });
 
   it('shows loading and empty states, then renders requests and reviews them', () => {

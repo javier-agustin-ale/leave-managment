@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Role } from '@prisma/client';
+import { Role, type LeaveType } from '@prisma/client';
 import {
   LeaveRequestApprovedEvent,
   LeaveRequestCreatedEvent,
@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { NotificationsService } from './notifications.service.js';
+import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import type {
   NotificationChannel,
   NotificationMessage,
@@ -29,9 +30,12 @@ type RequestNotificationRecipient = {
 type RequestNotificationDetails = {
   id: string;
   companyId: string;
-  type: string;
+  type: LeaveType;
   startDate: Date;
   endDate: Date;
+  workingDays: number;
+  reason: string | null;
+  reviewer: { fullName: string } | null;
   user: RequestNotificationRecipient & { teamLeaderId: string | null };
 };
 
@@ -45,6 +49,7 @@ export class NotificationOrchestrator {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly slackIntegrations: SlackIntegrationConfigurationService,
+    private readonly slackTemplates: LeaveRequestSlackTemplates,
   ) {}
 
   @OnEvent(LeaveRequestCreatedEvent.eventName)
@@ -83,7 +88,13 @@ export class NotificationOrchestrator {
       return;
     }
 
-    await this.dispatch(event, request, recipient, 'created');
+    await this.dispatch(
+      event,
+      request,
+      recipient,
+      'created',
+      recipient.fullName,
+    );
   }
 
   @OnEvent(LeaveRequestApprovedEvent.eventName)
@@ -109,8 +120,18 @@ export class NotificationOrchestrator {
       this.logMissingRecipient(event);
       return;
     }
+    if (!request.reviewer) {
+      this.logMissingDecisionMaker(event);
+      return;
+    }
 
-    await this.dispatch(event, request, request.user, status);
+    await this.dispatch(
+      event,
+      request,
+      request.user,
+      status,
+      request.reviewer.fullName,
+    );
   }
 
   private getRequest(
@@ -124,6 +145,9 @@ export class NotificationOrchestrator {
         type: true,
         startDate: true,
         endDate: true,
+        workingDays: true,
+        reason: true,
+        reviewer: { select: { fullName: true } },
         user: {
           select: {
             id: true,
@@ -145,6 +169,7 @@ export class NotificationOrchestrator {
     request: RequestNotificationDetails,
     recipient: RequestNotificationRecipient,
     status: NotificationStatus,
+    teamLeaderName: string,
   ): Promise<void> {
     const preferences = recipient.notificationPreferences;
     const [settings, slackEnabled] = await Promise.all([
@@ -157,7 +182,7 @@ export class NotificationOrchestrator {
         : this.isSlackIntegrationEnabled(event),
     ]);
 
-    const { subject, text } = this.createMessage(request, status);
+    const messageContent = this.createMessage(request, status, teamLeaderName);
     const deliveries: Array<{
       channel: NotificationChannel;
       recipient: string;
@@ -176,8 +201,7 @@ export class NotificationOrchestrator {
         const message: NotificationMessage = {
           companyId: event.companyId,
           recipient: destination,
-          subject,
-          text,
+          ...messageContent,
         };
         try {
           const result = await this.notifications.send(channel, message);
@@ -194,23 +218,28 @@ export class NotificationOrchestrator {
   private createMessage(
     request: RequestNotificationDetails,
     status: NotificationStatus,
-  ): Pick<NotificationMessage, 'subject' | 'text'> {
-    const period = `${this.formatDate(request.startDate)} to ${this.formatDate(request.endDate)}`;
+    teamLeaderName: string,
+  ): Pick<NotificationMessage, 'subject' | 'text' | 'links'> {
+    const details = {
+      employeeName: request.user.fullName,
+      leaveType: request.type,
+      startDate: request.startDate,
+      endDate: request.endDate,
+    };
     if (status === 'created') {
-      return {
-        subject: 'New leave request',
-        text: `${request.user.fullName} requested ${request.type} leave from ${period}.`,
-      };
+      return this.slackTemplates.leaveRequestCreated({
+        ...details,
+        requestId: request.id,
+        workingDays: request.workingDays,
+        employeeComment: request.reason,
+        teamLeaderName,
+      });
     }
 
-    return {
-      subject: `Leave request ${status}`,
-      text: `Your ${request.type} leave request from ${period} was ${status}.`,
-    };
-  }
-
-  private formatDate(date: Date): string {
-    return date.toISOString().slice(0, 10);
+    const decisionDetails = { ...details, teamLeaderName };
+    return status === 'approved'
+      ? this.slackTemplates.leaveRequestApproved(decisionDetails)
+      : this.slackTemplates.leaveRequestRejected(decisionDetails);
   }
 
   private async isSlackIntegrationEnabled(
@@ -245,6 +274,12 @@ export class NotificationOrchestrator {
   private logMissingRecipient(event: LeaveRequestEvent): void {
     this.logger.warn(
       `Skipping notification: no active recipient for leave request ${event.leaveRequestId} in company ${event.companyId}`,
+    );
+  }
+
+  private logMissingDecisionMaker(event: LeaveRequestEvent): void {
+    this.logger.warn(
+      `Skipping notification: no decision-maker for leave request ${event.leaveRequestId} in company ${event.companyId}`,
     );
   }
 }

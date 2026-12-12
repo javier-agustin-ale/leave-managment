@@ -21,11 +21,17 @@ export type NotificationFailureCode =
 export type NotificationDeliveryResult =
   { success: true } | { success: false; code: NotificationFailureCode };
 
+export interface NotificationLink {
+  label: string;
+  url: string;
+}
+
 export interface NotificationMessage {
   companyId: string;
   recipient: string;
   subject?: string;
   text: string;
+  links?: NotificationLink[];
 }
 
 export const NOTIFICATION_PROVIDERS = Symbol('NOTIFICATION_PROVIDERS');

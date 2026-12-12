@@ -74,6 +74,40 @@ describe('SlackNotificationProvider', () => {
     ]);
   });
 
+  it('renders notification links as Block Kit buttons', async () => {
+    await provider.send({
+      ...message,
+      links: [
+        {
+          label: 'View request in TimeOff',
+          url: 'https://timeoff.example.test/team-approvals?requestId=request-1',
+        },
+      ],
+    });
+
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      text: string;
+      blocks: Array<Record<string, unknown>>;
+    };
+    expect(payload.text).toContain(
+      'View request in TimeOff: https://timeoff.example.test/team-approvals?requestId=request-1',
+    );
+    expect(payload.blocks.at(-1)).toEqual({
+      type: 'actions',
+      elements: [
+        {
+          type: 'button',
+          text: {
+            type: 'plain_text',
+            text: 'View request in TimeOff',
+            emoji: true,
+          },
+          url: 'https://timeoff.example.test/team-approvals?requestId=request-1',
+        },
+      ],
+    });
+  });
+
   it.each([
     [500, 'internal error', 'http_error'],
     [200, 'not ok', 'invalid_response'],
@@ -130,7 +164,7 @@ describe('SlackNotificationProvider', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('rejects missing company context and invalid message lengths before posting', async () => {
+  it('rejects missing company context and oversized messages before posting', async () => {
     await expect(provider.send({ ...message, companyId: '' })).resolves.toEqual(
       {
         success: false,
@@ -138,9 +172,43 @@ describe('SlackNotificationProvider', () => {
       },
     );
     await expect(
-      provider.send({ ...message, text: 'x'.repeat(3_001) }),
+      provider.send({ ...message, text: 'x'.repeat(30_001) }),
     ).resolves.toEqual({ success: false, code: 'invalid_message' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported or credential-bearing notification links', async () => {
+    await expect(
+      provider.send({
+        ...message,
+        links: [{ label: 'View request', url: 'javascript:alert(1)' }],
+      }),
+    ).resolves.toEqual({ success: false, code: 'invalid_message' });
+    await expect(
+      provider.send({
+        ...message,
+        links: [
+          {
+            label: 'View request',
+            url: 'https://user:password@timeoff.example.test/request',
+          },
+        ],
+      }),
+    ).resolves.toEqual({ success: false, code: 'invalid_message' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('splits long notification text across valid Block Kit section lengths', async () => {
+    await provider.send({ ...message, text: 'x'.repeat(3_001) });
+
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      blocks: Array<{ type: string; text?: { text: string } }>;
+    };
+    const sections = payload.blocks.filter((block) => block.type === 'section');
+    expect(sections).toHaveLength(2);
+    expect(
+      sections.every((section) => (section.text?.text.length ?? 0) <= 3_000),
+    ).toBe(true);
   });
 });
 

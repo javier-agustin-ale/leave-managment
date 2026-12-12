@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LeaveRequestApprovedEvent,
@@ -10,6 +11,7 @@ import type { NotificationProvider } from './interfaces/notification-provider.in
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
 import { NotificationsService } from './notifications.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
+import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 
 describe('NotificationOrchestrator', () => {
   const companyId = 'company-id';
@@ -29,6 +31,9 @@ describe('NotificationOrchestrator', () => {
     type: 'VACATION',
     startDate: new Date('2026-07-01T00:00:00.000Z'),
     endDate: new Date('2026-07-03T00:00:00.000Z'),
+    workingDays: 3,
+    reason: 'Family trip',
+    reviewer: { fullName: 'Team Leader' },
     user: {
       id: 'employee-id',
       email: 'employee@example.com',
@@ -75,6 +80,9 @@ describe('NotificationOrchestrator', () => {
       {
         isEnabledForDelivery: isSlackEnabled,
       } as unknown as SlackIntegrationConfigurationService,
+      new LeaveRequestSlackTemplates(
+        new ConfigService({ FRONTEND_ORIGIN: 'https://timeoff.example.test' }),
+      ),
     );
   });
 
@@ -109,6 +117,14 @@ describe('NotificationOrchestrator', () => {
       expect.objectContaining({
         companyId,
         recipient: 'leader@example.com',
+        subject: 'New leave request',
+        text: expect.stringContaining('Employee comment: Family trip'),
+        links: [
+          {
+            label: 'View request in TimeOff',
+            url: `https://timeoff.example.test/team-approvals?requestId=${requestId}`,
+          },
+        ],
       }),
     );
   });
@@ -136,6 +152,8 @@ describe('NotificationOrchestrator', () => {
         expect.objectContaining({
           companyId,
           recipient: 'employee@example.com',
+          subject: `Leave request ${status}`,
+          text: expect.stringContaining('Team Leader: Team Leader'),
         }),
       );
       expect(findUser).not.toHaveBeenCalled();
