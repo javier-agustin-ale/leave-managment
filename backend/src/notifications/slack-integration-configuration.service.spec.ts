@@ -117,6 +117,19 @@ describe('SlackIntegrationConfigurationService', () => {
     ).resolves.toBeNull();
   });
 
+  it('checks enabled status by company without decrypting the webhook', async () => {
+    findUnique.mockResolvedValue({
+      enabled: true,
+      webhookUrlEncrypted: 'encrypted-value',
+    });
+
+    await expect(service.isEnabledForDelivery(companyId)).resolves.toBe(true);
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { companyId },
+      select: { enabled: true, webhookUrlEncrypted: true },
+    });
+  });
+
   it('rejects invalid webhook URLs and refuses to enable an unconfigured integration', async () => {
     await expect(
       service.configureCompany(companyId, {

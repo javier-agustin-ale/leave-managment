@@ -1,24 +1,23 @@
-import { NotFoundException, NotImplementedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import { NotificationsService } from './notifications.service.js';
 import type { NotificationMessage } from './notifications.types.js';
 import { EmailNotificationProvider } from './providers/email/email-notification.provider.js';
-import { SlackNotificationProvider } from './providers/slack/slack-notification.provider.js';
 
 describe('NotificationsService', () => {
   const message: NotificationMessage = {
+    companyId: 'company-id',
     recipient: 'destination',
     subject: 'TimeOff update',
     text: 'A leave request has changed.',
   };
   const emailProvider: NotificationProvider = {
     channel: 'email',
-    send: vi.fn().mockResolvedValue(undefined),
+    send: vi.fn().mockResolvedValue({ success: true }),
   };
   const slackProvider: NotificationProvider = {
     channel: 'slack',
-    send: vi.fn().mockResolvedValue(undefined),
+    send: vi.fn().mockResolvedValue({ success: true }),
   };
 
   beforeEach(() => {
@@ -34,12 +33,13 @@ describe('NotificationsService', () => {
     expect(emailProvider.send).not.toHaveBeenCalled();
   });
 
-  it('fails explicitly when no provider is registered for a channel', async () => {
+  it('returns a consistent failure result when no provider is registered', async () => {
     const service = new NotificationsService([]);
 
-    await expect(service.send('email', message)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(service.send('email', message)).resolves.toEqual({
+      success: false,
+      code: 'provider_unavailable',
+    });
   });
 
   it('rejects duplicate providers for the same channel', () => {
@@ -48,15 +48,9 @@ describe('NotificationsService', () => {
     ).toThrow('Multiple notification providers registered for channel "email"');
   });
 
-  it.each([
-    ['email', new EmailNotificationProvider()],
-    ['slack', new SlackNotificationProvider()],
-  ] as const)(
-    'reports that the %s transport is not implemented',
-    async (_channel, provider) => {
-      await expect(provider.send(message)).rejects.toBeInstanceOf(
-        NotImplementedException,
-      );
-    },
-  );
+  it('returns a consistent failure result for the unimplemented email transport', async () => {
+    await expect(
+      new EmailNotificationProvider().send(message),
+    ).resolves.toEqual({ success: false, code: 'not_implemented' });
+  });
 });

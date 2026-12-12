@@ -147,14 +147,14 @@ export class NotificationOrchestrator {
     status: NotificationStatus,
   ): Promise<void> {
     const preferences = recipient.notificationPreferences;
-    const [settings, slackWebhookUrl] = await Promise.all([
+    const [settings, slackEnabled] = await Promise.all([
       this.prisma.companyNotificationSettings.findUnique({
         where: { companyId: event.companyId },
         select: { emailEnabled: true },
       }),
       preferences?.slackEnabled === false
         ? Promise.resolve(null)
-        : this.getSlackWebhookUrlForDelivery(event),
+        : this.isSlackIntegrationEnabled(event),
     ]);
 
     const { subject, text } = this.createMessage(request, status);
@@ -167,23 +167,25 @@ export class NotificationOrchestrator {
       deliveries.push({ channel: 'email', recipient: recipient.email });
     }
 
-    if (slackWebhookUrl && (preferences?.slackEnabled ?? true)) {
-      deliveries.push({ channel: 'slack', recipient: slackWebhookUrl });
+    if (slackEnabled && (preferences?.slackEnabled ?? true)) {
+      deliveries.push({ channel: 'slack', recipient: recipient.email });
     }
 
     await Promise.all(
       deliveries.map(async ({ channel, recipient: destination }) => {
         const message: NotificationMessage = {
+          companyId: event.companyId,
           recipient: destination,
           subject,
           text,
         };
         try {
-          await this.notifications.send(channel, message);
+          const result = await this.notifications.send(channel, message);
+          if (!result.success) {
+            this.logDeliveryFailure(channel, event, request.id);
+          }
         } catch {
-          this.logger.warn(
-            `Failed to deliver ${channel} notification for company ${event.companyId}, leave request ${request.id}`,
-          );
+          this.logDeliveryFailure(channel, event, request.id);
         }
       }),
     );
@@ -211,19 +213,27 @@ export class NotificationOrchestrator {
     return date.toISOString().slice(0, 10);
   }
 
-  private async getSlackWebhookUrlForDelivery(
+  private async isSlackIntegrationEnabled(
     event: LeaveRequestEvent,
-  ): Promise<string | null> {
+  ): Promise<boolean> {
     try {
-      return await this.slackIntegrations.getWebhookUrlForDelivery(
-        event.companyId,
-      );
+      return await this.slackIntegrations.isEnabledForDelivery(event.companyId);
     } catch {
       this.logger.warn(
         `Unable to load Slack notification configuration for company ${event.companyId}, leave request ${event.leaveRequestId}`,
       );
-      return null;
+      return false;
     }
+  }
+
+  private logDeliveryFailure(
+    channel: NotificationChannel,
+    event: LeaveRequestEvent,
+    requestId: string,
+  ): void {
+    this.logger.warn(
+      `Failed to deliver ${channel} notification for company ${event.companyId}, leave request ${requestId}`,
+    );
   }
 
   private logMissingRequest(event: LeaveRequestEvent): void {

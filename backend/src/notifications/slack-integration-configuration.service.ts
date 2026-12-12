@@ -113,6 +113,15 @@ export class SlackIntegrationConfigurationService {
     );
   }
 
+  async isEnabledForDelivery(companyId: string): Promise<boolean> {
+    const configuration = await this.prisma.companySlackIntegration.findUnique({
+      where: { companyId },
+      select: { enabled: true, webhookUrlEncrypted: true },
+    });
+
+    return Boolean(configuration?.enabled && configuration.webhookUrlEncrypted);
+  }
+
   private validateSlackWebhookUrl(webhookUrl: string): string {
     let url: URL;
     try {

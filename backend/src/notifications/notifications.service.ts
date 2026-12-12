@@ -1,8 +1,9 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import {
   NOTIFICATION_PROVIDERS,
   type NotificationChannel,
+  type NotificationDeliveryResult,
   type NotificationMessage,
 } from './notifications.types.js';
 
@@ -37,14 +38,12 @@ export class NotificationsService {
   async send(
     channel: NotificationChannel,
     message: NotificationMessage,
-  ): Promise<void> {
+  ): Promise<NotificationDeliveryResult> {
     const provider = this.providersByChannel.get(channel);
     if (!provider) {
-      throw new NotFoundException(
-        `No notification provider registered for channel "${channel}"`,
-      );
+      return { success: false, code: 'provider_unavailable' };
     }
 
-    await provider.send(message);
+    return provider.send(message);
   }
 }

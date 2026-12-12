@@ -17,7 +17,7 @@ describe('NotificationOrchestrator', () => {
   const findRequest = vi.fn();
   const findUser = vi.fn();
   const findSettings = vi.fn();
-  const getSlackWebhookUrl = vi.fn();
+  const isSlackEnabled = vi.fn();
   const emailSend = vi.fn();
   const slackSend = vi.fn();
   let orchestrator: NotificationOrchestrator;
@@ -53,11 +53,9 @@ describe('NotificationOrchestrator', () => {
     findSettings.mockResolvedValue({
       emailEnabled: true,
     });
-    getSlackWebhookUrl.mockResolvedValue(
-      'https://hooks.slack.com/services/T000/B000/example-secret',
-    );
-    emailSend.mockResolvedValue(undefined);
-    slackSend.mockResolvedValue(undefined);
+    isSlackEnabled.mockResolvedValue(true);
+    emailSend.mockResolvedValue({ success: true });
+    slackSend.mockResolvedValue({ success: true });
 
     const emailProvider: NotificationProvider = {
       channel: 'email',
@@ -75,7 +73,7 @@ describe('NotificationOrchestrator', () => {
       } as unknown as PrismaService,
       new NotificationsService([emailProvider, slackProvider]),
       {
-        getWebhookUrlForDelivery: getSlackWebhookUrl,
+        isEnabledForDelivery: isSlackEnabled,
       } as unknown as SlackIntegrationConfigurationService,
     );
   });
@@ -109,7 +107,8 @@ describe('NotificationOrchestrator', () => {
     );
     expect(slackSend).toHaveBeenCalledWith(
       expect.objectContaining({
-        recipient: 'https://hooks.slack.com/services/T000/B000/example-secret',
+        companyId,
+        recipient: 'leader@example.com',
       }),
     );
   });
@@ -135,8 +134,8 @@ describe('NotificationOrchestrator', () => {
       );
       expect(slackSend).toHaveBeenCalledWith(
         expect.objectContaining({
-          recipient:
-            'https://hooks.slack.com/services/T000/B000/example-secret',
+          companyId,
+          recipient: 'employee@example.com',
         }),
       );
       expect(findUser).not.toHaveBeenCalled();
@@ -147,9 +146,7 @@ describe('NotificationOrchestrator', () => {
     findSettings.mockResolvedValue({
       emailEnabled: false,
     });
-    getSlackWebhookUrl.mockResolvedValue(
-      'https://hooks.slack.com/services/T000/B000/example-secret',
-    );
+    isSlackEnabled.mockResolvedValue(true);
     findRequest.mockResolvedValue({
       ...request,
       user: {
@@ -165,7 +162,8 @@ describe('NotificationOrchestrator', () => {
     expect(emailSend).not.toHaveBeenCalled();
     expect(slackSend).toHaveBeenCalledWith(
       expect.objectContaining({
-        recipient: 'https://hooks.slack.com/services/T000/B000/example-secret',
+        companyId,
+        recipient: 'employee@example.com',
       }),
     );
   });
@@ -185,7 +183,7 @@ describe('NotificationOrchestrator', () => {
 
     expect(emailSend).not.toHaveBeenCalled();
     expect(slackSend).not.toHaveBeenCalled();
-    expect(getSlackWebhookUrl).not.toHaveBeenCalled();
+    expect(isSlackEnabled).not.toHaveBeenCalled();
   });
 
   it('skips delivery when a new request has no active Team Leader recipient', async () => {
@@ -201,7 +199,10 @@ describe('NotificationOrchestrator', () => {
   });
 
   it('continues Slack delivery when email fails and omits provider errors from logs', async () => {
-    emailSend.mockRejectedValue(new Error('access_token=secret'));
+    emailSend.mockResolvedValue({
+      success: false,
+      code: 'transport_error',
+    });
 
     await orchestrator.handleRequestApproved(
       new LeaveRequestApprovedEvent(companyId, requestId),
@@ -213,9 +214,7 @@ describe('NotificationOrchestrator', () => {
   });
 
   it('continues email delivery when Slack configuration cannot be decrypted', async () => {
-    getSlackWebhookUrl.mockRejectedValue(
-      new Error('incoming_webhook_url=secret'),
-    );
+    isSlackEnabled.mockRejectedValue(new Error('incoming_webhook_url=secret'));
 
     await orchestrator.handleRequestApproved(
       new LeaveRequestApprovedEvent(companyId, requestId),
@@ -227,7 +226,7 @@ describe('NotificationOrchestrator', () => {
   });
 
   it('continues email delivery when Slack fails and omits provider errors from logs', async () => {
-    slackSend.mockRejectedValue(new Error('access_token=secret'));
+    slackSend.mockResolvedValue({ success: false, code: 'http_error' });
 
     await orchestrator.handleRequestApproved(
       new LeaveRequestApprovedEvent(companyId, requestId),
