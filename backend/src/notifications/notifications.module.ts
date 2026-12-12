@@ -4,6 +4,8 @@ import type { NotificationProvider } from './interfaces/notification-provider.in
 import { NotificationsService } from './notifications.service.js';
 import { NOTIFICATION_PROVIDERS } from './notifications.types.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
+import { CompanyEmailNotificationSettingsController } from './company-email-notification-settings.controller.js';
+import { CompanyEmailNotificationSettingsService } from './company-email-notification-settings.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { SlackIntegrationController } from './slack-integration.controller.js';
 import { SlackIntegrationManagementService } from './slack-integration-management.service.js';
@@ -15,10 +17,14 @@ import { SlackNotificationProvider } from './providers/slack/slack-notification.
 
 @Module({
   imports: [AuthModule],
-  controllers: [SlackIntegrationController],
+  controllers: [
+    SlackIntegrationController,
+    CompanyEmailNotificationSettingsController,
+  ],
   providers: [
     NotificationsService,
     NotificationOrchestrator,
+    CompanyEmailNotificationSettingsService,
     SlackIntegrationConfigurationService,
     SlackIntegrationManagementService,
     SlackWebhookEncryptionService,

@@ -48,6 +48,7 @@ describe('Shell', () => {
     expect(navigation).not.toContain('Team Approvals');
     expect(navigation).not.toContain('Company Availability');
     expect(navigation).not.toContain('Manage Users');
+    expect(navigation).not.toContain('Integrations');
     expect(element.textContent).toContain('Taylor Employee');
     expect(element.textContent).toContain('Employee');
   });
@@ -68,6 +69,7 @@ describe('Shell', () => {
     ).toContain('1');
     expect(navigation).not.toContain('Company Availability');
     expect(navigation).not.toContain('Manage Users');
+    expect(navigation).not.toContain('Integrations');
   });
 
   it('shows admin navigation only to administrators', () => {
@@ -85,6 +87,7 @@ describe('Shell', () => {
     expect(navigation).toContain('Leader Approvals');
     expect(navigation).toContain('Company Availability');
     expect(navigation).toContain('Manage Users');
+    expect(navigation).toContain('Integrations');
     expect(
       fixture.nativeElement.querySelector('[aria-label="3 pending team requests"]'),
     ).toBeNull();

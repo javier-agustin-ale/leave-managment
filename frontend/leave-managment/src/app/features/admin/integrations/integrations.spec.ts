@@ -1,0 +1,204 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { environment } from '../../../../environments/environment';
+import { AdminIntegrations } from './integrations';
+
+const endpoint = `${environment.apiUrl}/notifications`;
+
+describe('AdminIntegrations', () => {
+  let fixture: ComponentFixture<AdminIntegrations>;
+  let httpTestingController: HttpTestingController;
+
+  const createPage = (): void => {
+    fixture = TestBed.createComponent(AdminIntegrations);
+    fixture.detectChanges();
+  };
+
+  const flushInitialSettings = (
+    slack: Record<string, unknown> = {
+      companyId: 'company-id',
+      enabled: false,
+      webhookConfigured: false,
+      channelName: null,
+      connectionStatus: 'NOT_CONFIGURED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    },
+    email: Record<string, unknown> = {
+      companyId: 'company-id',
+      emailEnabled: false,
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    },
+  ): void => {
+    httpTestingController.expectOne(`${endpoint}/slack-integration`).flush(slack);
+    httpTestingController.expectOne(`${endpoint}/email-settings`).flush(email);
+    fixture.detectChanges();
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [AdminIntegrations],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    httpTestingController = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpTestingController.verify();
+    vi.restoreAllMocks();
+  });
+
+  it('loads Slack and email connection states independently', () => {
+    createPage();
+    const slackRequest = httpTestingController.expectOne(`${endpoint}/slack-integration`);
+    const emailRequest = httpTestingController.expectOne(`${endpoint}/email-settings`);
+    expect(slackRequest.request.method).toBe('GET');
+    expect(emailRequest.request.method).toBe('GET');
+    slackRequest.flush({
+      companyId: 'company-id',
+      enabled: true,
+      webhookConfigured: true,
+      channelName: 'leave-notifications',
+      connectionStatus: 'CONNECTED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    emailRequest.flush({
+      companyId: 'company-id',
+      emailEnabled: true,
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('h1')?.textContent).toContain('Integrations');
+    expect(element.textContent).toContain('Connected');
+    expect(element.textContent).toContain('Email notifications');
+    expect(element.textContent).toContain('Enabled');
+    expect((element.querySelector('#slack-webhook') as HTMLInputElement).value).toBe('');
+  });
+
+  it('saves company email settings and shows success feedback', () => {
+    createPage();
+    flushInitialSettings();
+
+    const checkbox = fixture.nativeElement.querySelectorAll(
+      'input[type="checkbox"]',
+    )[1] as HTMLInputElement;
+    checkbox.click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelectorAll('form')[1] as HTMLFormElement).dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true }),
+    );
+
+    const request = httpTestingController.expectOne(`${endpoint}/email-settings`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ emailEnabled: true });
+    request.flush({
+      companyId: 'company-id',
+      emailEnabled: true,
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Email notification settings saved.');
+  });
+
+  it('shows API validation errors when Slack settings cannot be saved', () => {
+    createPage();
+    flushInitialSettings();
+
+    const webhook = fixture.nativeElement.querySelector('#slack-webhook') as HTMLInputElement;
+    webhook.value = 'https://hooks.slack.com/services/invalid';
+    webhook.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true }),
+    );
+
+    const request = httpTestingController.expectOne(`${endpoint}/slack-integration`);
+    expect(request.request.method).toBe('PATCH');
+    request.flush(
+      { message: 'Invalid Slack Incoming Webhook URL' },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Invalid Slack Incoming Webhook URL');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('tests a configured Slack integration and updates its connection status', () => {
+    createPage();
+    flushInitialSettings({
+      companyId: 'company-id',
+      enabled: true,
+      webhookConfigured: true,
+      channelName: 'leave-notifications',
+      connectionStatus: 'PENDING',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    const buttons = fixture.nativeElement.querySelectorAll(
+      'button',
+    ) as NodeListOf<HTMLButtonElement>;
+    const testButton = Array.from(buttons).find((button) =>
+      button.textContent?.includes('Test connection'),
+    ) as HTMLButtonElement;
+    testButton.click();
+    fixture.detectChanges();
+
+    const request = httpTestingController.expectOne(`${endpoint}/slack-integration/test`);
+    expect(request.request.method).toBe('POST');
+    request.flush({ success: true });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Slack connection test succeeded.');
+    expect(fixture.nativeElement.textContent).toContain('Connected');
+  });
+
+  it('confirms removal of a configured Slack integration', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    createPage();
+    flushInitialSettings({
+      companyId: 'company-id',
+      enabled: false,
+      webhookConfigured: true,
+      channelName: 'leave-notifications',
+      connectionStatus: 'CONNECTED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    const buttons = fixture.nativeElement.querySelectorAll(
+      'button',
+    ) as NodeListOf<HTMLButtonElement>;
+    const removeButton = Array.from(buttons).find((button) =>
+      button.textContent?.includes('Remove integration'),
+    ) as HTMLButtonElement;
+    removeButton.click();
+    fixture.detectChanges();
+
+    const request = httpTestingController.expectOne(`${endpoint}/slack-integration`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null);
+
+    httpTestingController.expectOne(`${endpoint}/slack-integration`).flush({
+      companyId: 'company-id',
+      enabled: false,
+      webhookConfigured: false,
+      channelName: null,
+      connectionStatus: 'NOT_CONFIGURED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    fixture.detectChanges();
+
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.textContent).toContain('Slack integration removed.');
+    expect(fixture.nativeElement.textContent).toContain('Not connected');
+  });
+});
