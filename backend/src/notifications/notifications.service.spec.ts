@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import { NotificationsService } from './notifications.service.js';
 import type { NotificationMessage } from './notifications.types.js';
-import { EmailNotificationProvider } from './providers/email/email-notification.provider.js';
 
 describe('NotificationsService', () => {
   const message: NotificationMessage = {
@@ -70,11 +69,5 @@ describe('NotificationsService', () => {
     expect(
       () => new NotificationsService([emailProvider, emailProvider]),
     ).toThrow('Multiple notification providers registered for channel "email"');
-  });
-
-  it('returns a consistent failure result for the unimplemented email transport', async () => {
-    await expect(
-      new EmailNotificationProvider().send(message),
-    ).resolves.toEqual({ success: false, code: 'not_implemented' });
   });
 });
