@@ -29,6 +29,13 @@ enum LeaveStatus {
   CANCELLED
 }
 
+enum SlackConnectionStatus {
+  NOT_CONFIGURED
+  PENDING
+  CONNECTED
+  FAILED
+}
+
 model CompanySettings {
   id          String   @id @default("default")
   companyId   String   @unique @db.Uuid
@@ -47,17 +54,27 @@ model Company {
   leaveRequests        LeaveRequest[]
   settings             CompanySettings?
   notificationSettings CompanyNotificationSettings?
+  slackIntegration     CompanySlackIntegration?
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
 }
 
+model CompanySlackIntegration {
+  companyId           String                @id @db.Uuid
+  company             Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enabled             Boolean               @default(false)
+  webhookUrlEncrypted String?
+  channelName         String?
+  connectionStatus    SlackConnectionStatus @default(NOT_CONFIGURED)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+}
+
 model CompanyNotificationSettings {
-  companyId      String   @id @db.Uuid
-  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  emailEnabled   Boolean  @default(false)
-  slackEnabled   Boolean  @default(false)
-  slackChannelId String?
-  updatedAt      DateTime @updatedAt
+  companyId    String   @id @db.Uuid
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  emailEnabled Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
 }
 
 model User {

@@ -8,6 +8,7 @@ import {
   type LeaveRequestEvent,
 } from '../leave-requests/events/leave-request-events.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { NotificationsService } from './notifications.service.js';
 import type {
   NotificationChannel,
@@ -43,6 +44,7 @@ export class NotificationOrchestrator {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly slackIntegrations: SlackIntegrationConfigurationService,
   ) {}
 
   @OnEvent(LeaveRequestCreatedEvent.eventName)
@@ -144,36 +146,29 @@ export class NotificationOrchestrator {
     recipient: RequestNotificationRecipient,
     status: NotificationStatus,
   ): Promise<void> {
-    const settings = await this.prisma.companyNotificationSettings.findUnique({
-      where: { companyId: event.companyId },
-      select: {
-        emailEnabled: true,
-        slackEnabled: true,
-        slackChannelId: true,
-      },
-    });
-    if (!settings) {
-      return;
-    }
+    const preferences = recipient.notificationPreferences;
+    const [settings, slackWebhookUrl] = await Promise.all([
+      this.prisma.companyNotificationSettings.findUnique({
+        where: { companyId: event.companyId },
+        select: { emailEnabled: true },
+      }),
+      preferences?.slackEnabled === false
+        ? Promise.resolve(null)
+        : this.getSlackWebhookUrlForDelivery(event),
+    ]);
 
     const { subject, text } = this.createMessage(request, status);
     const deliveries: Array<{
       channel: NotificationChannel;
       recipient: string;
     }> = [];
-    const preferences = recipient.notificationPreferences;
 
-    if (settings.emailEnabled && (preferences?.emailEnabled ?? true)) {
+    if (settings?.emailEnabled && (preferences?.emailEnabled ?? true)) {
       deliveries.push({ channel: 'email', recipient: recipient.email });
     }
 
-    const slackChannelId = settings.slackChannelId?.trim();
-    if (
-      settings.slackEnabled &&
-      (preferences?.slackEnabled ?? true) &&
-      slackChannelId
-    ) {
-      deliveries.push({ channel: 'slack', recipient: slackChannelId });
+    if (slackWebhookUrl && (preferences?.slackEnabled ?? true)) {
+      deliveries.push({ channel: 'slack', recipient: slackWebhookUrl });
     }
 
     await Promise.all(
@@ -214,6 +209,21 @@ export class NotificationOrchestrator {
 
   private formatDate(date: Date): string {
     return date.toISOString().slice(0, 10);
+  }
+
+  private async getSlackWebhookUrlForDelivery(
+    event: LeaveRequestEvent,
+  ): Promise<string | null> {
+    try {
+      return await this.slackIntegrations.getWebhookUrlForDelivery(
+        event.companyId,
+      );
+    } catch {
+      this.logger.warn(
+        `Unable to load Slack notification configuration for company ${event.companyId}, leave request ${event.leaveRequestId}`,
+      );
+      return null;
+    }
   }
 
   private logMissingRequest(event: LeaveRequestEvent): void {

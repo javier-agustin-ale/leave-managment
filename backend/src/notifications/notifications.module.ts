@@ -3,6 +3,8 @@ import type { NotificationProvider } from './interfaces/notification-provider.in
 import { NotificationsService } from './notifications.service.js';
 import { NOTIFICATION_PROVIDERS } from './notifications.types.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
+import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
+import { SlackWebhookEncryptionService } from './slack-webhook-encryption.service.js';
 import { EmailNotificationProvider } from './providers/email/email-notification.provider.js';
 import { SlackNotificationProvider } from './providers/slack/slack-notification.provider.js';
 
@@ -10,6 +12,8 @@ import { SlackNotificationProvider } from './providers/slack/slack-notification.
   providers: [
     NotificationsService,
     NotificationOrchestrator,
+    SlackIntegrationConfigurationService,
+    SlackWebhookEncryptionService,
     EmailNotificationProvider,
     SlackNotificationProvider,
     {

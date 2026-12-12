@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
 import { NotificationsService } from './notifications.service.js';
+import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 
 describe('NotificationOrchestrator', () => {
   const companyId = 'company-id';
@@ -16,6 +17,7 @@ describe('NotificationOrchestrator', () => {
   const findRequest = vi.fn();
   const findUser = vi.fn();
   const findSettings = vi.fn();
+  const getSlackWebhookUrl = vi.fn();
   const emailSend = vi.fn();
   const slackSend = vi.fn();
   let orchestrator: NotificationOrchestrator;
@@ -50,9 +52,10 @@ describe('NotificationOrchestrator', () => {
     });
     findSettings.mockResolvedValue({
       emailEnabled: true,
-      slackEnabled: true,
-      slackChannelId: 'C0123',
     });
+    getSlackWebhookUrl.mockResolvedValue(
+      'https://hooks.slack.com/services/T000/B000/example-secret',
+    );
     emailSend.mockResolvedValue(undefined);
     slackSend.mockResolvedValue(undefined);
 
@@ -71,6 +74,9 @@ describe('NotificationOrchestrator', () => {
         companyNotificationSettings: { findUnique: findSettings },
       } as unknown as PrismaService,
       new NotificationsService([emailProvider, slackProvider]),
+      {
+        getWebhookUrlForDelivery: getSlackWebhookUrl,
+      } as unknown as SlackIntegrationConfigurationService,
     );
   });
 
@@ -102,7 +108,9 @@ describe('NotificationOrchestrator', () => {
       expect.objectContaining({ recipient: 'leader@example.com' }),
     );
     expect(slackSend).toHaveBeenCalledWith(
-      expect.objectContaining({ recipient: 'C0123' }),
+      expect.objectContaining({
+        recipient: 'https://hooks.slack.com/services/T000/B000/example-secret',
+      }),
     );
   });
 
@@ -126,7 +134,10 @@ describe('NotificationOrchestrator', () => {
         expect.objectContaining({ recipient: 'employee@example.com' }),
       );
       expect(slackSend).toHaveBeenCalledWith(
-        expect.objectContaining({ recipient: 'C0123' }),
+        expect.objectContaining({
+          recipient:
+            'https://hooks.slack.com/services/T000/B000/example-secret',
+        }),
       );
       expect(findUser).not.toHaveBeenCalled();
     },
@@ -135,9 +146,10 @@ describe('NotificationOrchestrator', () => {
   it('only sends channels enabled for both the company and recipient', async () => {
     findSettings.mockResolvedValue({
       emailEnabled: false,
-      slackEnabled: true,
-      slackChannelId: 'C0123',
     });
+    getSlackWebhookUrl.mockResolvedValue(
+      'https://hooks.slack.com/services/T000/B000/example-secret',
+    );
     findRequest.mockResolvedValue({
       ...request,
       user: {
@@ -152,7 +164,9 @@ describe('NotificationOrchestrator', () => {
 
     expect(emailSend).not.toHaveBeenCalled();
     expect(slackSend).toHaveBeenCalledWith(
-      expect.objectContaining({ recipient: 'C0123' }),
+      expect.objectContaining({
+        recipient: 'https://hooks.slack.com/services/T000/B000/example-secret',
+      }),
     );
   });
 
@@ -171,6 +185,7 @@ describe('NotificationOrchestrator', () => {
 
     expect(emailSend).not.toHaveBeenCalled();
     expect(slackSend).not.toHaveBeenCalled();
+    expect(getSlackWebhookUrl).not.toHaveBeenCalled();
   });
 
   it('skips delivery when a new request has no active Team Leader recipient', async () => {
@@ -193,6 +208,20 @@ describe('NotificationOrchestrator', () => {
     );
 
     expect(slackSend).toHaveBeenCalled();
+    expect(warning).toHaveBeenCalled();
+    expect(warning.mock.calls.flat().join(' ')).not.toContain('secret');
+  });
+
+  it('continues email delivery when Slack configuration cannot be decrypted', async () => {
+    getSlackWebhookUrl.mockRejectedValue(
+      new Error('incoming_webhook_url=secret'),
+    );
+
+    await orchestrator.handleRequestApproved(
+      new LeaveRequestApprovedEvent(companyId, requestId),
+    );
+
+    expect(emailSend).toHaveBeenCalled();
     expect(warning).toHaveBeenCalled();
     expect(warning.mock.calls.flat().join(' ')).not.toContain('secret');
   });
