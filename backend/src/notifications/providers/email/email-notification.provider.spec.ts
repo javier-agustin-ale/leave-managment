@@ -74,6 +74,23 @@ describe('EmailNotificationProvider', () => {
     );
   });
 
+  it('sends HTML together with its plain-text alternative', async () => {
+    const html = '<p>Your request is approved.</p>';
+    await provider.send({ ...message, html });
+
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      html: string;
+      text: string;
+    };
+    expect(payload).toMatchObject({
+      from: fromAddress,
+      to: message.recipient,
+      subject: message.subject,
+      html,
+      text: message.text,
+    });
+  });
+
   it('returns not configured when platform credentials are absent', async () => {
     provider = new EmailNotificationProvider(new ConfigService({}));
 

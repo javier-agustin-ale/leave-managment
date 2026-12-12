@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { NotificationsService } from './notifications.service.js';
+import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import type {
   NotificationChannel,
@@ -50,6 +51,7 @@ export class NotificationOrchestrator {
     private readonly notifications: NotificationsService,
     private readonly slackIntegrations: SlackIntegrationConfigurationService,
     private readonly slackTemplates: LeaveRequestSlackTemplates,
+    private readonly emailTemplates: LeaveRequestEmailTemplates,
   ) {}
 
   @OnEvent(LeaveRequestCreatedEvent.eventName)
@@ -182,7 +184,11 @@ export class NotificationOrchestrator {
         : this.isSlackIntegrationEnabled(event),
     ]);
 
-    const messageContent = this.createMessage(request, status, teamLeaderName);
+    const messageContentByChannel = this.createMessages(
+      request,
+      status,
+      teamLeaderName,
+    );
     const deliveries: Array<{
       channel: NotificationChannel;
       recipient: string;
@@ -201,7 +207,7 @@ export class NotificationOrchestrator {
         const message: NotificationMessage = {
           companyId: event.companyId,
           recipient: destination,
-          ...messageContent,
+          ...messageContentByChannel[channel],
         };
         try {
           const result = await this.notifications.send(channel, message);
@@ -215,31 +221,61 @@ export class NotificationOrchestrator {
     );
   }
 
-  private createMessage(
+  private createMessages(
     request: RequestNotificationDetails,
     status: NotificationStatus,
     teamLeaderName: string,
-  ): Pick<NotificationMessage, 'subject' | 'text' | 'links'> {
+  ): Record<
+    NotificationChannel,
+    Pick<NotificationMessage, 'subject' | 'text' | 'html' | 'links'>
+  > {
     const details = {
       employeeName: request.user.fullName,
       leaveType: request.type,
       startDate: request.startDate,
       endDate: request.endDate,
     };
+    const emailDetails = {
+      requestId: request.id,
+      leaveType: request.type,
+      startDate: request.startDate,
+      endDate: request.endDate,
+    };
     if (status === 'created') {
-      return this.slackTemplates.leaveRequestCreated({
-        ...details,
-        requestId: request.id,
-        workingDays: request.workingDays,
-        employeeComment: request.reason,
-        teamLeaderName,
-      });
+      return {
+        email: this.emailTemplates.leaveRequestCreated({
+          ...emailDetails,
+          employeeName: request.user.fullName,
+          workingDays: request.workingDays,
+          employeeComment: request.reason,
+        }),
+        slack: this.slackTemplates.leaveRequestCreated({
+          ...details,
+          requestId: request.id,
+          workingDays: request.workingDays,
+          employeeComment: request.reason,
+          teamLeaderName,
+        }),
+      };
     }
 
     const decisionDetails = { ...details, teamLeaderName };
-    return status === 'approved'
-      ? this.slackTemplates.leaveRequestApproved(decisionDetails)
-      : this.slackTemplates.leaveRequestRejected(decisionDetails);
+    return {
+      email:
+        status === 'approved'
+          ? this.emailTemplates.leaveRequestApproved({
+              ...emailDetails,
+              teamLeaderName,
+            })
+          : this.emailTemplates.leaveRequestRejected({
+              ...emailDetails,
+              teamLeaderName,
+            }),
+      slack:
+        status === 'approved'
+          ? this.slackTemplates.leaveRequestApproved(decisionDetails)
+          : this.slackTemplates.leaveRequestRejected(decisionDetails),
+    };
   }
 
   private async isSlackIntegrationEnabled(

@@ -55,6 +55,7 @@ export class EmailNotificationProvider implements NotificationProvider {
           to: message.recipient,
           subject,
           text: emailText,
+          ...(message.html ? { html: message.html } : {}),
         },
         { signal },
       );

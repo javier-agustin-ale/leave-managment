@@ -31,6 +31,7 @@ export interface NotificationMessage {
   recipient: string;
   subject?: string;
   text: string;
+  html?: string;
   links?: NotificationLink[];
 }
 

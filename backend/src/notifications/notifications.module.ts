@@ -8,6 +8,7 @@ import { SlackIntegrationConfigurationService } from './slack-integration-config
 import { SlackIntegrationController } from './slack-integration.controller.js';
 import { SlackIntegrationManagementService } from './slack-integration-management.service.js';
 import { SlackWebhookEncryptionService } from './slack-webhook-encryption.service.js';
+import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import { EmailNotificationProvider } from './providers/email/email-notification.provider.js';
 import { SlackNotificationProvider } from './providers/slack/slack-notification.provider.js';
@@ -21,6 +22,7 @@ import { SlackNotificationProvider } from './providers/slack/slack-notification.
     SlackIntegrationConfigurationService,
     SlackIntegrationManagementService,
     SlackWebhookEncryptionService,
+    LeaveRequestEmailTemplates,
     LeaveRequestSlackTemplates,
     EmailNotificationProvider,
     SlackNotificationProvider,

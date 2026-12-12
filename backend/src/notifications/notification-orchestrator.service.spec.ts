@@ -11,6 +11,7 @@ import type { NotificationProvider } from './interfaces/notification-provider.in
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
 import { NotificationsService } from './notifications.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
+import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 
 describe('NotificationOrchestrator', () => {
@@ -83,6 +84,9 @@ describe('NotificationOrchestrator', () => {
       new LeaveRequestSlackTemplates(
         new ConfigService({ FRONTEND_ORIGIN: 'https://timeoff.example.test' }),
       ),
+      new LeaveRequestEmailTemplates(
+        new ConfigService({ FRONTEND_ORIGIN: 'https://timeoff.example.test' }),
+      ),
     );
   });
 
@@ -111,7 +115,12 @@ describe('NotificationOrchestrator', () => {
       }),
     );
     expect(emailSend).toHaveBeenCalledWith(
-      expect.objectContaining({ recipient: 'leader@example.com' }),
+      expect.objectContaining({
+        recipient: 'leader@example.com',
+        subject: 'New leave request',
+        text: expect.stringContaining('Employee: Time Off Employee'),
+        html: expect.stringContaining('Review request'),
+      }),
     );
     expect(slackSend).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -146,7 +155,11 @@ describe('NotificationOrchestrator', () => {
       }
 
       expect(emailSend).toHaveBeenCalledWith(
-        expect.objectContaining({ recipient: 'employee@example.com' }),
+        expect.objectContaining({
+          recipient: 'employee@example.com',
+          subject: `Your leave request was ${status}`,
+          html: expect.stringContaining(`Decision</th>`),
+        }),
       );
       expect(slackSend).toHaveBeenCalledWith(
         expect.objectContaining({

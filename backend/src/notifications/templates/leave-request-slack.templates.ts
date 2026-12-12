@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { LeaveType } from '@prisma/client';
 import type { NotificationMessage } from '../notifications.types.js';
+import { LEAVE_TYPE_LABELS } from './leave-type-labels.js';
 
 type SlackTemplateContent = Pick<
   NotificationMessage,
@@ -28,15 +29,6 @@ interface DecisionLeaveRequestTemplateDetails extends Omit<
 > {
   teamLeaderName: string;
 }
-
-const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
-  VACATION: 'Vacation',
-  SICK: 'Sick leave',
-  PERSONAL: 'Personal day',
-  CHILD_SICK: 'Child sick leave',
-  EDUCATIONAL_LEAVE: 'Educational leave',
-  FAMILY_CARE: 'Family care',
-};
 
 @Injectable()
 export class LeaveRequestSlackTemplates {
