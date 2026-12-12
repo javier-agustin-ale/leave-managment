@@ -14,6 +14,8 @@ describe('SlackIntegrationConfigurationService', () => {
   const updatedAt = new Date('2026-12-12T11:00:00.000Z');
   const findUnique = vi.fn();
   const upsert = vi.fn();
+  const deleteMany = vi.fn();
+  const updateMany = vi.fn();
   let encryption: SlackWebhookEncryptionService;
   let service: SlackIntegrationConfigurationService;
 
@@ -34,7 +36,7 @@ describe('SlackIntegrationConfigurationService', () => {
     });
     service = new SlackIntegrationConfigurationService(
       {
-        companySlackIntegration: { findUnique, upsert },
+        companySlackIntegration: { findUnique, upsert, deleteMany, updateMany },
       } as unknown as PrismaService,
       encryption,
     );
@@ -130,6 +132,80 @@ describe('SlackIntegrationConfigurationService', () => {
     });
   });
 
+  it('updates only supplied settings and preserves the existing enablement and credential', async () => {
+    const encryptedWebhook = encryption.encrypt(webhookUrl, companyId);
+    findUnique.mockResolvedValue({
+      enabled: false,
+      webhookUrlEncrypted: encryptedWebhook,
+      channelName: 'old-channel',
+      connectionStatus: SlackConnectionStatus.CONNECTED,
+    });
+
+    await service.configureCompany(companyId, { channelName: 'new-channel' });
+
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { companyId },
+        update: {
+          enabled: false,
+          webhookUrlEncrypted: encryptedWebhook,
+          channelName: 'new-channel',
+          connectionStatus: SlackConnectionStatus.CONNECTED,
+        },
+      }),
+    );
+  });
+
+  it('clears the webhook and disables the integration when the URL is cleared', async () => {
+    findUnique.mockResolvedValue({
+      enabled: true,
+      webhookUrlEncrypted: encryption.encrypt(webhookUrl, companyId),
+      channelName: 'leave-notifications',
+      connectionStatus: SlackConnectionStatus.CONNECTED,
+    });
+
+    await service.configureCompany(companyId, { webhookUrl: null });
+
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          enabled: false,
+          webhookUrlEncrypted: null,
+          connectionStatus: SlackConnectionStatus.NOT_CONFIGURED,
+        }),
+      }),
+    );
+  });
+
+  it('returns a configured webhook for test delivery even when notifications are disabled', async () => {
+    const encryptedWebhook = encryption.encrypt(webhookUrl, companyId);
+    findUnique.mockResolvedValue({
+      webhookUrlEncrypted: encryptedWebhook,
+    });
+
+    await expect(service.getWebhookUrlForTesting(companyId)).resolves.toBe(
+      webhookUrl,
+    );
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { companyId },
+      select: { webhookUrlEncrypted: true },
+    });
+  });
+
+  it('removes and updates status only for the requested company', async () => {
+    await service.removeCompanyConfiguration(companyId);
+    await service.updateConnectionStatus(
+      companyId,
+      SlackConnectionStatus.CONNECTED,
+    );
+
+    expect(deleteMany).toHaveBeenCalledWith({ where: { companyId } });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { companyId, webhookUrlEncrypted: { not: null } },
+      data: { connectionStatus: SlackConnectionStatus.CONNECTED },
+    });
+  });
+
   it('rejects invalid webhook URLs and refuses to enable an unconfigured integration', async () => {
     await expect(
       service.configureCompany(companyId, {
@@ -140,6 +216,14 @@ describe('SlackIntegrationConfigurationService', () => {
     await expect(
       service.configureCompany(companyId, { enabled: true }),
     ).rejects.toBeInstanceOf(BadRequestException);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty configuration update', async () => {
+    await expect(
+      service.configureCompany(companyId, {}),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(findUnique).not.toHaveBeenCalled();
     expect(upsert).not.toHaveBeenCalled();
   });
 });

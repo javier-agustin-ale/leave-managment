@@ -46,4 +46,16 @@ export class NotificationsService {
 
     return provider.send(message);
   }
+
+  async testConnection(
+    channel: NotificationChannel,
+    companyId: string,
+  ): Promise<NotificationDeliveryResult> {
+    const provider = this.providersByChannel.get(channel);
+    if (!provider?.testConnection) {
+      return { success: false, code: 'provider_unavailable' };
+    }
+
+    return provider.testConnection(companyId);
+  }
 }

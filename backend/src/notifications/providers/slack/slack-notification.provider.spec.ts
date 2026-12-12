@@ -8,6 +8,7 @@ describe('SlackNotificationProvider', () => {
   const webhookUrl =
     'https://hooks.slack.com/services/T00000000/B00000000/secret-token';
   const getWebhookUrlForDelivery = vi.fn();
+  const getWebhookUrlForTesting = vi.fn();
   const fetchMock = vi.fn();
   let provider: SlackNotificationProvider;
 
@@ -22,9 +23,11 @@ describe('SlackNotificationProvider', () => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', fetchMock);
     getWebhookUrlForDelivery.mockResolvedValue(webhookUrl);
+    getWebhookUrlForTesting.mockResolvedValue(webhookUrl);
     fetchMock.mockResolvedValue(createResponse(200, 'ok'));
     provider = new SlackNotificationProvider({
       getWebhookUrlForDelivery,
+      getWebhookUrlForTesting,
     } as unknown as SlackIntegrationConfigurationService);
   });
 
@@ -72,6 +75,34 @@ describe('SlackNotificationProvider', () => {
         },
       },
     ]);
+  });
+
+  it('sends a test message using the configured URL without requiring enablement', async () => {
+    await expect(provider.testConnection(companyId)).resolves.toEqual({
+      success: true,
+    });
+
+    expect(getWebhookUrlForTesting).toHaveBeenCalledExactlyOnceWith(companyId);
+    expect(getWebhookUrlForDelivery).not.toHaveBeenCalled();
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      text: string;
+      blocks: Array<{ type: string; text?: { text: string } }>;
+    };
+    expect(payload.text).toContain('TimeOff Slack integration test');
+    expect(payload.text).toContain(
+      'This is a test notification. The Slack integration is configured correctly.',
+    );
+    expect(JSON.stringify(payload)).not.toContain(webhookUrl);
+  });
+
+  it('returns a safe failure when no test webhook is configured', async () => {
+    getWebhookUrlForTesting.mockResolvedValue(null);
+
+    await expect(provider.testConnection(companyId)).resolves.toEqual({
+      success: false,
+      code: 'not_configured',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('renders notification links as Block Kit buttons', async () => {

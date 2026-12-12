@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SlackWebhookEncryptionService } from './slack-webhook-encryption.service.js';
 
 export interface ConfigureSlackIntegrationInput {
-  enabled: boolean;
+  enabled?: boolean;
   webhookUrl?: string | null;
   channelName?: string | null;
 }
@@ -45,6 +45,16 @@ export class SlackIntegrationConfigurationService {
     companyId: string,
     input: ConfigureSlackIntegrationInput,
   ): Promise<SlackIntegrationConfiguration> {
+    if (
+      input.enabled === undefined &&
+      input.webhookUrl === undefined &&
+      input.channelName === undefined
+    ) {
+      throw new BadRequestException(
+        'At least one Slack integration setting must be provided',
+      );
+    }
+
     const existing = await this.prisma.companySlackIntegration.findUnique({
       where: { companyId },
     });
@@ -68,7 +78,11 @@ export class SlackIntegrationConfigurationService {
       }
     }
 
-    if (input.enabled && !webhookUrlEncrypted) {
+    const clearingWebhook =
+      input.webhookUrl !== undefined && !input.webhookUrl?.trim();
+    const enabled =
+      input.enabled ?? (clearingWebhook ? false : (existing?.enabled ?? false));
+    if (enabled && !webhookUrlEncrypted) {
       throw new BadRequestException(
         'A Slack webhook URL is required to enable the integration',
       );
@@ -82,13 +96,13 @@ export class SlackIntegrationConfigurationService {
       where: { companyId },
       create: {
         companyId,
-        enabled: input.enabled,
+        enabled,
         webhookUrlEncrypted,
         channelName,
         connectionStatus,
       },
       update: {
-        enabled: input.enabled,
+        enabled,
         webhookUrlEncrypted,
         channelName,
         connectionStatus,
@@ -113,6 +127,21 @@ export class SlackIntegrationConfigurationService {
     );
   }
 
+  async getWebhookUrlForTesting(companyId: string): Promise<string | null> {
+    const configuration = await this.prisma.companySlackIntegration.findUnique({
+      where: { companyId },
+      select: { webhookUrlEncrypted: true },
+    });
+    if (!configuration?.webhookUrlEncrypted) {
+      return null;
+    }
+
+    return this.encryption.decrypt(
+      configuration.webhookUrlEncrypted,
+      companyId,
+    );
+  }
+
   async isEnabledForDelivery(companyId: string): Promise<boolean> {
     const configuration = await this.prisma.companySlackIntegration.findUnique({
       where: { companyId },
@@ -120,6 +149,22 @@ export class SlackIntegrationConfigurationService {
     });
 
     return Boolean(configuration?.enabled && configuration.webhookUrlEncrypted);
+  }
+
+  async removeCompanyConfiguration(companyId: string): Promise<void> {
+    await this.prisma.companySlackIntegration.deleteMany({
+      where: { companyId },
+    });
+  }
+
+  async updateConnectionStatus(
+    companyId: string,
+    connectionStatus: SlackConnectionStatus,
+  ): Promise<void> {
+    await this.prisma.companySlackIntegration.updateMany({
+      where: { companyId, webhookUrlEncrypted: { not: null } },
+      data: { connectionStatus },
+    });
   }
 
   private validateSlackWebhookUrl(webhookUrl: string): string {

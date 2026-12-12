@@ -18,6 +18,7 @@ describe('NotificationsService', () => {
   const slackProvider: NotificationProvider = {
     channel: 'slack',
     send: vi.fn().mockResolvedValue({ success: true }),
+    testConnection: vi.fn().mockResolvedValue({ success: true }),
   };
 
   beforeEach(() => {
@@ -37,6 +38,29 @@ describe('NotificationsService', () => {
     const service = new NotificationsService([]);
 
     await expect(service.send('email', message)).resolves.toEqual({
+      success: false,
+      code: 'provider_unavailable',
+    });
+  });
+
+  it('delegates test connection to the provider registered for the channel', async () => {
+    const service = new NotificationsService([emailProvider, slackProvider]);
+
+    await expect(
+      service.testConnection('slack', message.companyId),
+    ).resolves.toEqual({ success: true });
+    expect(slackProvider.testConnection).toHaveBeenCalledExactlyOnceWith(
+      message.companyId,
+    );
+    expect(emailProvider.send).not.toHaveBeenCalled();
+  });
+
+  it('returns provider unavailable when a channel has no connection test capability', async () => {
+    const service = new NotificationsService([emailProvider]);
+
+    await expect(
+      service.testConnection('email', message.companyId),
+    ).resolves.toEqual({
       success: false,
       code: 'provider_unavailable',
     });

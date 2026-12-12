@@ -7,4 +7,5 @@ import type {
 export interface NotificationProvider {
   readonly channel: NotificationChannel;
   send: (message: NotificationMessage) => Promise<NotificationDeliveryResult>;
+  testConnection?: (companyId: string) => Promise<NotificationDeliveryResult>;
 }

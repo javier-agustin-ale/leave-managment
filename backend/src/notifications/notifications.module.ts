@@ -1,19 +1,25 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module.js';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import { NotificationsService } from './notifications.service.js';
 import { NOTIFICATION_PROVIDERS } from './notifications.types.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
+import { SlackIntegrationController } from './slack-integration.controller.js';
+import { SlackIntegrationManagementService } from './slack-integration-management.service.js';
 import { SlackWebhookEncryptionService } from './slack-webhook-encryption.service.js';
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import { EmailNotificationProvider } from './providers/email/email-notification.provider.js';
 import { SlackNotificationProvider } from './providers/slack/slack-notification.provider.js';
 
 @Module({
+  imports: [AuthModule],
+  controllers: [SlackIntegrationController],
   providers: [
     NotificationsService,
     NotificationOrchestrator,
     SlackIntegrationConfigurationService,
+    SlackIntegrationManagementService,
     SlackWebhookEncryptionService,
     LeaveRequestSlackTemplates,
     EmailNotificationProvider,
