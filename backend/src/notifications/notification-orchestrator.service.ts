@@ -1,0 +1,230 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { Role } from '@prisma/client';
+import {
+  LeaveRequestApprovedEvent,
+  LeaveRequestCreatedEvent,
+  LeaveRequestRejectedEvent,
+  type LeaveRequestEvent,
+} from '../leave-requests/events/leave-request-events.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { NotificationsService } from './notifications.service.js';
+import type {
+  NotificationChannel,
+  NotificationMessage,
+} from './notifications.types.js';
+
+type RequestNotificationRecipient = {
+  id: string;
+  email: string;
+  fullName: string;
+  isActive: boolean;
+  notificationPreferences: {
+    emailEnabled: boolean;
+    slackEnabled: boolean;
+  } | null;
+};
+
+type RequestNotificationDetails = {
+  id: string;
+  companyId: string;
+  type: string;
+  startDate: Date;
+  endDate: Date;
+  user: RequestNotificationRecipient & { teamLeaderId: string | null };
+};
+
+type NotificationStatus = 'created' | 'approved' | 'rejected';
+
+@Injectable()
+export class NotificationOrchestrator {
+  private readonly logger = new Logger(NotificationOrchestrator.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  @OnEvent(LeaveRequestCreatedEvent.eventName)
+  async handleRequestCreated(event: LeaveRequestCreatedEvent): Promise<void> {
+    const request = await this.getRequest(event);
+    if (!request) {
+      this.logMissingRequest(event);
+      return;
+    }
+
+    if (!request.user.teamLeaderId) {
+      this.logMissingRecipient(event);
+      return;
+    }
+
+    const recipient = await this.prisma.user.findFirst({
+      where: {
+        id: request.user.teamLeaderId,
+        companyId: event.companyId,
+        role: Role.TEAM_LEADER,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        isActive: true,
+        notificationPreferences: {
+          select: { emailEnabled: true, slackEnabled: true },
+        },
+      },
+    });
+
+    if (!recipient) {
+      this.logMissingRecipient(event);
+      return;
+    }
+
+    await this.dispatch(event, request, recipient, 'created');
+  }
+
+  @OnEvent(LeaveRequestApprovedEvent.eventName)
+  async handleRequestApproved(event: LeaveRequestApprovedEvent): Promise<void> {
+    await this.handleDecision(event, 'approved');
+  }
+
+  @OnEvent(LeaveRequestRejectedEvent.eventName)
+  async handleRequestRejected(event: LeaveRequestRejectedEvent): Promise<void> {
+    await this.handleDecision(event, 'rejected');
+  }
+
+  private async handleDecision(
+    event: LeaveRequestEvent,
+    status: 'approved' | 'rejected',
+  ): Promise<void> {
+    const request = await this.getRequest(event);
+    if (!request) {
+      this.logMissingRequest(event);
+      return;
+    }
+    if (!request.user.isActive) {
+      this.logMissingRecipient(event);
+      return;
+    }
+
+    await this.dispatch(event, request, request.user, status);
+  }
+
+  private getRequest(
+    event: LeaveRequestEvent,
+  ): Promise<RequestNotificationDetails | null> {
+    return this.prisma.leaveRequest.findFirst({
+      where: { id: event.leaveRequestId, companyId: event.companyId },
+      select: {
+        id: true,
+        companyId: true,
+        type: true,
+        startDate: true,
+        endDate: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            isActive: true,
+            teamLeaderId: true,
+            notificationPreferences: {
+              select: { emailEnabled: true, slackEnabled: true },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  private async dispatch(
+    event: LeaveRequestEvent,
+    request: RequestNotificationDetails,
+    recipient: RequestNotificationRecipient,
+    status: NotificationStatus,
+  ): Promise<void> {
+    const settings = await this.prisma.companyNotificationSettings.findUnique({
+      where: { companyId: event.companyId },
+      select: {
+        emailEnabled: true,
+        slackEnabled: true,
+        slackChannelId: true,
+      },
+    });
+    if (!settings) {
+      return;
+    }
+
+    const { subject, text } = this.createMessage(request, status);
+    const deliveries: Array<{
+      channel: NotificationChannel;
+      recipient: string;
+    }> = [];
+    const preferences = recipient.notificationPreferences;
+
+    if (settings.emailEnabled && (preferences?.emailEnabled ?? true)) {
+      deliveries.push({ channel: 'email', recipient: recipient.email });
+    }
+
+    const slackChannelId = settings.slackChannelId?.trim();
+    if (
+      settings.slackEnabled &&
+      (preferences?.slackEnabled ?? true) &&
+      slackChannelId
+    ) {
+      deliveries.push({ channel: 'slack', recipient: slackChannelId });
+    }
+
+    await Promise.all(
+      deliveries.map(async ({ channel, recipient: destination }) => {
+        const message: NotificationMessage = {
+          recipient: destination,
+          subject,
+          text,
+        };
+        try {
+          await this.notifications.send(channel, message);
+        } catch {
+          this.logger.warn(
+            `Failed to deliver ${channel} notification for company ${event.companyId}, leave request ${request.id}`,
+          );
+        }
+      }),
+    );
+  }
+
+  private createMessage(
+    request: RequestNotificationDetails,
+    status: NotificationStatus,
+  ): Pick<NotificationMessage, 'subject' | 'text'> {
+    const period = `${this.formatDate(request.startDate)} to ${this.formatDate(request.endDate)}`;
+    if (status === 'created') {
+      return {
+        subject: 'New leave request',
+        text: `${request.user.fullName} requested ${request.type} leave from ${period}.`,
+      };
+    }
+
+    return {
+      subject: `Leave request ${status}`,
+      text: `Your ${request.type} leave request from ${period} was ${status}.`,
+    };
+  }
+
+  private formatDate(date: Date): string {
+    return date.toISOString().slice(0, 10);
+  }
+
+  private logMissingRequest(event: LeaveRequestEvent): void {
+    this.logger.warn(
+      `Skipping notification: leave request ${event.leaveRequestId} was not found in company ${event.companyId}`,
+    );
+  }
+
+  private logMissingRecipient(event: LeaveRequestEvent): void {
+    this.logger.warn(
+      `Skipping notification: no active recipient for leave request ${event.leaveRequestId} in company ${event.companyId}`,
+    );
+  }
+}
