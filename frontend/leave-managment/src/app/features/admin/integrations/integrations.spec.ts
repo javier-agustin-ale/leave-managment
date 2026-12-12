@@ -30,6 +30,7 @@ describe('AdminIntegrations', () => {
       companyId: 'company-id',
       emailEnabled: false,
       updatedAt: '2026-12-12T10:00:00.000Z',
+      senderAddress: 'notifications@example.com',
     },
   ): void => {
     httpTestingController.expectOne(`${endpoint}/slack-integration`).flush(slack);
@@ -69,6 +70,7 @@ describe('AdminIntegrations', () => {
       companyId: 'company-id',
       emailEnabled: true,
       updatedAt: '2026-12-12T10:00:00.000Z',
+      senderAddress: 'notifications@example.com',
     });
     fixture.detectChanges();
 
@@ -76,6 +78,7 @@ describe('AdminIntegrations', () => {
     expect(element.querySelector('h1')?.textContent).toContain('Integrations');
     expect(element.textContent).toContain('Connected');
     expect(element.textContent).toContain('Email notifications');
+    expect(element.textContent).toContain('notifications@example.com');
     expect(element.textContent).toContain('Enabled');
     expect((element.querySelector('#slack-webhook') as HTMLInputElement).value).toBe('');
   });
@@ -100,13 +103,14 @@ describe('AdminIntegrations', () => {
       companyId: 'company-id',
       emailEnabled: true,
       updatedAt: '2026-12-12T10:00:00.000Z',
+      senderAddress: 'notifications@example.com',
     });
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('Email notification settings saved.');
   });
 
-  it('shows API validation errors when Slack settings cannot be saved', () => {
+  it('validates the Slack webhook URL before sending a request', () => {
     createPage();
     flushInitialSettings();
 
@@ -118,16 +122,121 @@ describe('AdminIntegrations', () => {
       new Event('submit', { bubbles: true, cancelable: true }),
     );
 
+    httpTestingController.expectNone(`${endpoint}/slack-integration`);
+    expect(fixture.nativeElement.textContent).toContain(
+      'Enter a valid Slack Incoming Webhook URL.',
+    );
+  });
+
+  it('shows meaningful API errors when Slack settings cannot be saved', () => {
+    createPage();
+    flushInitialSettings();
+
+    const webhook = fixture.nativeElement.querySelector('#slack-webhook') as HTMLInputElement;
+    webhook.value = 'https://hooks.slack.com/services/T00000000/B00000000/secret-token';
+    webhook.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true }),
+    );
+
     const request = httpTestingController.expectOne(`${endpoint}/slack-integration`);
     expect(request.request.method).toBe('PATCH');
     request.flush(
-      { message: 'Invalid Slack Incoming Webhook URL' },
-      { status: 400, statusText: 'Bad Request' },
+      { message: 'Slack integration could not be saved.' },
+      { status: 500, statusText: 'Internal Server Error' },
     );
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Invalid Slack Incoming Webhook URL');
+    expect(fixture.nativeElement.textContent).toContain('Slack integration could not be saved.');
     expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('saves Slack configuration once and clears the secret input afterward', () => {
+    createPage();
+    flushInitialSettings();
+
+    const secret = 'https://hooks.slack.com/services/T00000000/B00000000/secret-token';
+    const webhook = fixture.nativeElement.querySelector('#slack-webhook') as HTMLInputElement;
+    const channel = fixture.nativeElement.querySelector('#slack-channel') as HTMLInputElement;
+    const enabled = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    webhook.value = secret;
+    webhook.dispatchEvent(new Event('input', { bubbles: true }));
+    channel.value = 'leave-notifications';
+    channel.dispatchEvent(new Event('input', { bubbles: true }));
+    enabled.click();
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    const request = httpTestingController.expectOne(`${endpoint}/slack-integration`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({
+      enabled: true,
+      channelName: 'leave-notifications',
+      webhookUrl: secret,
+    });
+    request.flush({
+      companyId: 'company-id',
+      enabled: true,
+      webhookConfigured: true,
+      channelName: 'leave-notifications',
+      connectionStatus: 'PENDING',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    fixture.detectChanges();
+
+    expect(webhook.type).toBe('password');
+    expect(webhook.value).toBe('');
+    expect(channel.value).toBe('leave-notifications');
+    expect(fixture.nativeElement.textContent).not.toContain(secret);
+    expect(fixture.nativeElement.textContent).toContain('leave-notifications');
+    expect(fixture.nativeElement.textContent).toContain('Slack integration settings saved.');
+  });
+
+  it('saves the enabled state when disabling an existing Slack integration', () => {
+    createPage();
+    flushInitialSettings({
+      companyId: 'company-id',
+      enabled: true,
+      webhookConfigured: true,
+      channelName: 'leave-notifications',
+      connectionStatus: 'CONNECTED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    const enabled = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    enabled.click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true }),
+    );
+
+    const request = httpTestingController.expectOne(`${endpoint}/slack-integration`);
+    expect(request.request.body).toEqual({
+      enabled: false,
+      channelName: 'leave-notifications',
+    });
+    request.flush({
+      companyId: 'company-id',
+      enabled: false,
+      webhookConfigured: true,
+      channelName: 'leave-notifications',
+      connectionStatus: 'CONNECTED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Connected · Disabled');
   });
 
   it('tests a configured Slack integration and updates its connection status', () => {

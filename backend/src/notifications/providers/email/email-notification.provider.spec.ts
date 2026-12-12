@@ -55,6 +55,19 @@ describe('EmailNotificationProvider', () => {
     });
   });
 
+  it('exposes the configured sender address without exposing the API key', () => {
+    expect(provider.getSenderAddress()).toBe(fromAddress);
+    expect(
+      JSON.stringify({ senderAddress: provider.getSenderAddress() }),
+    ).not.toContain(apiKey);
+  });
+
+  it('returns no sender address when email credentials are not configured', () => {
+    provider = new EmailNotificationProvider(new ConfigService({}));
+
+    expect(provider.getSenderAddress()).toBeNull();
+  });
+
   it('includes notification links in the plain-text email', async () => {
     await provider.send({
       ...message,

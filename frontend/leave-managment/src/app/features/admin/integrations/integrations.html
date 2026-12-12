@@ -46,6 +46,11 @@
           <p class="mt-1 max-w-xl text-sm leading-6 text-slate-600">
             Send leave request updates to a Slack channel using an incoming webhook.
           </p>
+          @if (slackConfiguration()?.channelName; as channelName) {
+            <p class="mt-2 text-sm font-medium text-slate-700">
+              Configured channel: #{{ channelName }}
+            </p>
+          }
         </div>
       </div>
       @if (slackConfiguration(); as configuration) {
@@ -215,6 +220,21 @@
             notification preferences still apply. Email delivery credentials are managed by the
             server.
           </p>
+          @if (emailSettings(); as settings) {
+            @if (settings.senderAddress; as senderAddress) {
+              <p class="mt-2 text-sm text-slate-600">
+                Sender address:
+                <span class="font-semibold text-slate-800">{{ senderAddress }}</span>
+              </p>
+            } @else {
+              <p class="mt-2 text-sm text-amber-800" role="status">
+                Sender address is not configured.
+              </p>
+            }
+            <p class="mt-1 text-xs text-slate-500">
+              Test email delivery is not currently supported.
+            </p>
+          }
         </div>
       </div>
       @if (emailSettings(); as settings) {

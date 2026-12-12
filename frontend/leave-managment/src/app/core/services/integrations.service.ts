@@ -25,6 +25,7 @@ export interface CompanyEmailNotificationSettings {
   companyId: string;
   emailEnabled: boolean;
   updatedAt: string;
+  senderAddress: string | null;
 }
 
 export type IntegrationTestResult =

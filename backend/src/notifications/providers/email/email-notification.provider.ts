@@ -24,6 +24,10 @@ export class EmailNotificationProvider implements NotificationProvider {
     this.resend = apiKey && fromAddress ? new Resend(apiKey) : null;
   }
 
+  getSenderAddress(): string | null {
+    return this.fromAddress;
+  }
+
   async send(
     message: NotificationMessage,
   ): Promise<NotificationDeliveryResult> {

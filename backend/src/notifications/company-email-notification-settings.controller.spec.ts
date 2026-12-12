@@ -10,7 +10,11 @@ import type { CompanyEmailNotificationSettingsService } from './company-email-no
 
 describe('CompanyEmailNotificationSettingsController', () => {
   const companyId = 'authenticated-company-id';
-  const settings = { companyId, emailEnabled: true };
+  const settings = {
+    companyId,
+    emailEnabled: true,
+    senderAddress: 'notifications@example.com',
+  };
   const getCompanySettings = vi.fn();
   const updateCompanySettings = vi.fn();
   let controller: CompanyEmailNotificationSettingsController;

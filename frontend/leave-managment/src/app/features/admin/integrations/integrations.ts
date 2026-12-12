@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { FormField, disabled, form, maxLength, required } from '@angular/forms/signals';
+import { FormField, disabled, form, maxLength, pattern, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import {
   CompanyEmailNotificationSettings,
@@ -54,6 +54,11 @@ export class AdminIntegrations {
       message: 'Enter the webhook URL before enabling Slack.',
       when: () => this.slackDraft().enabled && !this.slackConfiguration()?.webhookConfigured,
     });
+    pattern(
+      path.webhookUrl,
+      /^https:\/\/(?:hooks\.slack\.com|hooks\.slack-gov\.com)\/services\/[^/]+\/[^/]+\/[^/]+\/?$/i,
+      { message: 'Enter a valid Slack Incoming Webhook URL.' },
+    );
     maxLength(path.webhookUrl, 2048, {
       message: 'The webhook URL must be 2048 characters or fewer.',
     });
@@ -120,7 +125,12 @@ export class AdminIntegrations {
   protected saveSlackSettings(event: SubmitEvent): void {
     event.preventDefault();
     this.slackForm().markAsTouched();
-    if (this.slackForm().invalid() || this.isSavingSlack()) {
+    if (
+      this.slackForm().invalid() ||
+      this.isSavingSlack() ||
+      this.isTestingSlack() ||
+      this.isRemovingSlack()
+    ) {
       return;
     }
 
@@ -181,6 +191,7 @@ export class AdminIntegrations {
     if (
       this.isTestingSlack() ||
       this.isSavingSlack() ||
+      this.isRemovingSlack() ||
       !this.slackConfiguration()?.webhookConfigured
     ) {
       return;
