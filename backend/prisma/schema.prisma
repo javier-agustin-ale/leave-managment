@@ -31,14 +31,29 @@ enum LeaveStatus {
 
 model CompanySettings {
   id          String   @id @default("default")
+  companyId   String   @unique @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   countryCode String   @default("DE")
   countryName String   @default("Germany")
   regionCode  String?
   updatedAt   DateTime @updatedAt
 }
 
+model Company {
+  id            String           @id @default(uuid()) @db.Uuid
+  name          String
+  slug          String           @unique
+  users         User[]
+  leaveRequests LeaveRequest[]
+  settings      CompanySettings?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+}
+
 model User {
   id                      String         @id @default(uuid()) @db.Uuid
+  companyId               String         @db.Uuid
+  company                 Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   email                   String         @unique
   password                String
   fullName                String
@@ -54,29 +69,35 @@ model User {
   leaveRequests           LeaveRequest[]
   createdAt               DateTime       @default(now())
   updatedAt               DateTime       @updatedAt
+
+  @@unique([id, companyId])
+  @@index([companyId, role])
 }
 
 model LeaveRequest {
-  id                 String      @id @default(uuid()) @db.Uuid
-  userId             String      @db.Uuid
-  user               User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  backupTeamLeaderId String?     @db.Uuid
-  backupTeamLeader   User?       @relation("BackupReviewRequests", fields: [backupTeamLeaderId], references: [id], onDelete: SetNull)
-  reviewerId         String?     @db.Uuid
-  reviewer           User?       @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  id                 String                    @id @default(uuid()) @db.Uuid
+  companyId          String                    @db.Uuid
+  company            Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId             String                    @db.Uuid
+  user               User                      @relation(fields: [userId, companyId], references: [id, companyId], onDelete: Cascade)
+  backupTeamLeaderId String?                   @db.Uuid
+  backupTeamLeader   User?                     @relation("BackupReviewRequests", fields: [backupTeamLeaderId], references: [id], onDelete: SetNull)
+  reviewerId         String?                   @db.Uuid
+  reviewer           User?                     @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
   type               LeaveType
   startDate          DateTime
   endDate            DateTime
-  startAfternoon     Boolean     @default(false)
-  endMorning         Boolean     @default(false)
+  startAfternoon     Boolean                   @default(false)
+  endMorning         Boolean                   @default(false)
   workingDays        Float
   reason             String?
   reviewerComment    String?
-  status             LeaveStatus @default(PENDING)
+  status             LeaveStatus               @default(PENDING)
   annualUsages       LeaveRequestAnnualUsage[]
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
 
+  @@index([companyId, status])
   @@index([backupTeamLeaderId])
   @@index([reviewerId])
 }

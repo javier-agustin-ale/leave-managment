@@ -5,6 +5,9 @@ export class UserProfileDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
+  @ApiProperty({ format: 'uuid' })
+  companyId!: string;
+
   @ApiProperty({ format: 'email' })
   email!: string;
 

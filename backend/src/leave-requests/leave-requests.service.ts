@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { LeaveStatus, LeaveType, Prisma, Role } from '@prisma/client';
 import {
   CreateLeaveRequestDto,
@@ -11,6 +12,11 @@ import {
 } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { calculateWorkingDays } from './utils/working-days.util.js';
+import {
+  LeaveRequestApprovedEvent,
+  LeaveRequestCreatedEvent,
+  LeaveRequestRejectedEvent,
+} from './events/leave-request-events.js';
 import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -151,9 +157,11 @@ export class LeaveRequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly holidaysService: HolidaysService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async getUserBalance(
+    companyId: string,
     userId: string,
     year = new Date().getUTCFullYear(),
   ): Promise<UserLeaveBalance> {
@@ -194,7 +202,7 @@ export class LeaveRequestsService {
     } satisfies Prisma.UserSelect;
 
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, companyId },
       select: userBalanceSelect,
     });
 
@@ -225,22 +233,30 @@ export class LeaveRequestsService {
     };
   }
 
-  getMyRequests(userId: string) {
+  getMyRequests(companyId: string, userId: string) {
     return this.prisma.leaveRequest.findMany({
-      where: { userId },
+      where: { companyId, userId },
       include: { reviewer: { select: { id: true, fullName: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async createLeaveRequest(userId: string, dto: CreateLeaveRequestDto) {
+  async createLeaveRequest(
+    companyId: string,
+    userId: string,
+    dto: CreateLeaveRequestDto,
+  ) {
     const startDate = new Date(dto.startDate);
     const endDate = new Date(dto.endDate);
     if (endDate < startDate) {
       throw new BadRequestException('endDate must be on or after startDate');
     }
     if (dto.backupTeamLeaderId) {
-      await this.validateBackupTeamLeader(userId, dto.backupTeamLeaderId);
+      await this.validateBackupTeamLeader(
+        companyId,
+        userId,
+        dto.backupTeamLeaderId,
+      );
     }
 
     const startAfternoon = dto.startAfternoon ?? false;
@@ -257,7 +273,10 @@ export class LeaveRequestsService {
     const firstYear = startDate.getUTCFullYear();
     const lastYear = endDate.getUTCFullYear();
     for (let year = firstYear; year <= lastYear; year += 1) {
-      const holidays = await this.holidaysService.getPublicHolidays(year);
+      const holidays = await this.holidaysService.getPublicHolidays(
+        companyId,
+        year,
+      );
       for (const holiday of holidays) {
         holidayDates.add(holiday.date);
       }
@@ -281,6 +300,7 @@ export class LeaveRequestsService {
 
     const overlappingRequests = await this.prisma.leaveRequest.findMany({
       where: {
+        companyId,
         userId,
         status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
         startDate: { lte: endDate },
@@ -311,6 +331,7 @@ export class LeaveRequestsService {
 
     if (dto.type === LeaveType.VACATION) {
       const balance = await this.getUserBalance(
+        companyId,
         userId,
         startDate.getUTCFullYear(),
       );
@@ -320,6 +341,7 @@ export class LeaveRequestsService {
     }
     if (this.isAnnualEntitlementType(dto.type)) {
       const balancesByYear = await this.getAnnualEntitlementBalances(
+        companyId,
         userId,
         annualUsages.map((usage) => usage.year),
       );
@@ -333,8 +355,9 @@ export class LeaveRequestsService {
       }
     }
 
-    return this.prisma.leaveRequest.create({
+    const leaveRequest = await this.prisma.leaveRequest.create({
       data: {
+        companyId,
         userId,
         type: dto.type,
         startDate,
@@ -351,11 +374,20 @@ export class LeaveRequestsService {
           : {}),
       },
     });
+    this.eventEmitter.emit(
+      LeaveRequestCreatedEvent.eventName,
+      new LeaveRequestCreatedEvent(companyId, leaveRequest.id),
+    );
+    return leaveRequest;
   }
 
-  async cancelLeaveRequest(requestId: string, userId: string) {
+  async cancelLeaveRequest(
+    companyId: string,
+    requestId: string,
+    userId: string,
+  ) {
     const request = await this.prisma.leaveRequest.findUnique({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       select: { id: true, userId: true, status: true },
     });
     if (!request) {
@@ -373,14 +405,17 @@ export class LeaveRequestsService {
     }
 
     return this.prisma.leaveRequest.update({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       data: { status: LeaveStatus.CANCELLED },
     });
   }
 
-  async getBackupReviewers(userId: string): Promise<BackupReviewerOption[]> {
+  async getBackupReviewers(
+    companyId: string,
+    userId: string,
+  ): Promise<BackupReviewerOption[]> {
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, companyId },
       select: { teamLeaderId: true },
     });
     if (!user) {
@@ -389,6 +424,7 @@ export class LeaveRequestsService {
 
     return this.prisma.user.findMany({
       where: {
+        companyId,
         isActive: true,
         role: Role.TEAM_LEADER,
         id: {
@@ -400,9 +436,10 @@ export class LeaveRequestsService {
     });
   }
 
-  getTeamPendingRequests(teamLeaderId: string) {
+  getTeamPendingRequests(companyId: string, teamLeaderId: string) {
     return this.prisma.leaveRequest.findMany({
       where: {
+        companyId,
         status: LeaveStatus.PENDING,
         OR: [
           { user: { is: { teamLeaderId } } },
@@ -416,9 +453,10 @@ export class LeaveRequestsService {
     });
   }
 
-  getAdminPendingRequests() {
+  getAdminPendingRequests(companyId: string) {
     return this.prisma.leaveRequest.findMany({
       where: {
+        companyId,
         status: LeaveStatus.PENDING,
         user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
       },
@@ -430,12 +468,13 @@ export class LeaveRequestsService {
   }
 
   async reviewLeaveRequest(
+    companyId: string,
     requestId: string,
     teamLeaderId: string,
     dto: ReviewLeaveRequestDto,
   ) {
     const request = await this.prisma.leaveRequest.findUnique({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       select: {
         id: true,
         status: true,
@@ -463,6 +502,7 @@ export class LeaveRequestsService {
     const result = await this.prisma.leaveRequest.updateMany({
       where: {
         id: requestId,
+        companyId,
         status: LeaveStatus.PENDING,
         OR: [
           { user: { is: { teamLeaderId } } },
@@ -482,22 +522,36 @@ export class LeaveRequestsService {
     }
 
     const reviewedRequest = await this.prisma.leaveRequest.findUnique({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       include: { reviewer: { select: { id: true, fullName: true } } },
     });
     if (!reviewedRequest) {
       throw new NotFoundException(`Leave request ${requestId} not found`);
     }
+
+    if (dto.status === LeaveStatus.APPROVED) {
+      this.eventEmitter.emit(
+        LeaveRequestApprovedEvent.eventName,
+        new LeaveRequestApprovedEvent(companyId, requestId),
+      );
+    } else {
+      this.eventEmitter.emit(
+        LeaveRequestRejectedEvent.eventName,
+        new LeaveRequestRejectedEvent(companyId, requestId),
+      );
+    }
+
     return reviewedRequest;
   }
 
   async reviewAdminRequest(
+    companyId: string,
     requestId: string,
     adminId: string,
     dto: ReviewLeaveRequestDto,
   ) {
     const request = await this.prisma.leaveRequest.findUnique({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       select: {
         id: true,
         status: true,
@@ -524,6 +578,7 @@ export class LeaveRequestsService {
     const result = await this.prisma.leaveRequest.updateMany({
       where: {
         id: requestId,
+        companyId,
         status: LeaveStatus.PENDING,
         user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
       },
@@ -540,7 +595,7 @@ export class LeaveRequestsService {
     }
 
     const reviewedRequest = await this.prisma.leaveRequest.findUnique({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       include: { reviewer: { select: { id: true, fullName: true } } },
     });
     if (!reviewedRequest) {
@@ -550,11 +605,12 @@ export class LeaveRequestsService {
   }
 
   private async validateBackupTeamLeader(
+    companyId: string,
     userId: string,
     backupTeamLeaderId: string,
   ): Promise<void> {
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, companyId },
       select: { teamLeaderId: true },
     });
     if (!user) {
@@ -574,6 +630,7 @@ export class LeaveRequestsService {
     const backupTeamLeader = await this.prisma.user.findFirst({
       where: {
         id: backupTeamLeaderId,
+        companyId,
         role: Role.TEAM_LEADER,
         isActive: true,
       },
@@ -620,12 +677,13 @@ export class LeaveRequestsService {
   }
 
   private async getAnnualEntitlementBalances(
+    companyId: string,
     userId: string,
     years: number[],
   ): Promise<Map<number, AnnualEntitlementBalances>> {
     const uniqueYears = [...new Set(years)];
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, companyId },
       select: {
         childCount: true,
         leaveRequests: {

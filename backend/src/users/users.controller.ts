@@ -18,9 +18,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
 import { AvailabilityQueryDto } from './dto/availability-query.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -37,16 +39,16 @@ export class UsersController {
   @Roles(Role.ADMINISTRATOR)
   @ApiOperation({ summary: 'Create a user' })
   @ApiCreatedResponse({ description: 'The created user without a password' })
-  create(@Body() dto: CreateUserDto) {
-    return this.usersService.create(dto);
+  create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateUserDto) {
+    return this.usersService.create(user.companyId, dto);
   }
 
   @Get()
   @Roles(Role.ADMINISTRATOR)
   @ApiOperation({ summary: 'List all users' })
   @ApiOkResponse({ description: 'Users without passwords' })
-  list() {
-    return this.usersService.list();
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.list(user.companyId);
   }
 
   @Get('availability')
@@ -54,9 +56,10 @@ export class UsersController {
   @ApiOperation({ summary: 'Get the company-wide availability board' })
   @ApiOkResponse({ description: 'Active users with approved leave overlaps' })
   getAvailability(
+    @CurrentUser() user: AuthenticatedUser,
     @Query() query: AvailabilityQueryDto,
   ): Promise<UserAvailability[]> {
-    return this.usersService.getAvailability(query);
+    return this.usersService.getAvailability(user.companyId, query);
   }
 
   @Patch(':id')
@@ -64,17 +67,21 @@ export class UsersController {
   @ApiOperation({ summary: 'Update a user' })
   @ApiOkResponse({ description: 'The updated user without a password' })
   update(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserDto,
   ) {
-    return this.usersService.update(id, dto);
+    return this.usersService.update(user.companyId, id, dto);
   }
 
   @Delete(':id')
   @Roles(Role.ADMINISTRATOR)
   @ApiOperation({ summary: 'Deactivate a user' })
   @ApiOkResponse({ description: 'The deactivated user without a password' })
-  deactivate(@Param('id', ParseUUIDPipe) id: string) {
-    return this.usersService.deactivate(id);
+  deactivate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.usersService.deactivate(user.companyId, id);
   }
 }

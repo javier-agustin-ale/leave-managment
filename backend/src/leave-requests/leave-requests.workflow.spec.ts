@@ -1,13 +1,24 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { LeaveStatus, LeaveType, Role } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
 import { LeaveRequestsService } from './leave-requests.service.js';
+import {
+  LeaveRequestApprovedEvent,
+  LeaveRequestCreatedEvent,
+  LeaveRequestRejectedEvent,
+} from './events/leave-request-events.js';
 import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 describe('LeaveRequestsService workflows', () => {
+  const companyId = 'company-id';
   const findMany = vi.fn();
   const findFirst = vi.fn();
   const findFirstUser = vi.fn();
@@ -17,6 +28,7 @@ describe('LeaveRequestsService workflows', () => {
   const update = vi.fn();
   const updateMany = vi.fn();
   const getPublicHolidays = vi.fn();
+  const emit = vi.fn();
   let service: LeaveRequestsService;
 
   beforeEach(() => {
@@ -38,6 +50,7 @@ describe('LeaveRequestsService workflows', () => {
       {
         getPublicHolidays,
       } as unknown as HolidaysService,
+      { emit } as unknown as EventEmitter2,
     );
   });
 
@@ -59,11 +72,23 @@ describe('LeaveRequestsService workflows', () => {
       childCount: 0,
       leaveRequests: [],
     });
-    create.mockResolvedValue(request);
+    const operationOrder: string[] = [];
+    create.mockImplementation(async () => {
+      operationOrder.push('persist');
+      return request;
+    });
+    emit.mockImplementation(() => {
+      operationOrder.push('emit');
+    });
 
-    await expect(service.createLeaveRequest('user-id', dto)).resolves.toEqual(
-      request,
+    await expect(
+      service.createLeaveRequest(companyId, 'user-id', dto),
+    ).resolves.toEqual(request);
+    expect(emit).toHaveBeenCalledExactlyOnceWith(
+      LeaveRequestCreatedEvent.eventName,
+      new LeaveRequestCreatedEvent(companyId, 'request-id'),
     );
+    expect(operationOrder).toEqual(['persist', 'emit']);
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -82,6 +107,7 @@ describe('LeaveRequestsService workflows', () => {
     );
     expect(create).toHaveBeenCalledWith({
       data: {
+        companyId,
         userId: 'user-id',
         type: LeaveType.VACATION,
         startDate: new Date('2026-03-09T00:00:00.000Z'),
@@ -106,7 +132,7 @@ describe('LeaveRequestsService workflows', () => {
     create.mockResolvedValue({ id: 'request-id', workingDays: 0.5 });
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-09',
         endDate: '2026-03-09',
@@ -116,6 +142,7 @@ describe('LeaveRequestsService workflows', () => {
 
     expect(create).toHaveBeenCalledWith({
       data: {
+        companyId,
         userId: 'user-id',
         type: LeaveType.SICK,
         startDate: new Date('2026-03-09T00:00:00.000Z'),
@@ -142,7 +169,7 @@ describe('LeaveRequestsService workflows', () => {
     });
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.EDUCATIONAL_LEAVE,
         startDate: '2026-03-09',
         endDate: '2026-03-13',
@@ -164,7 +191,7 @@ describe('LeaveRequestsService workflows', () => {
     });
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.CHILD_SICK,
         startDate: '2026-03-09',
         endDate: '2026-03-09',
@@ -174,15 +201,16 @@ describe('LeaveRequestsService workflows', () => {
   });
 
   it('persists entitlement usage split by calendar year and excludes holidays', async () => {
-    getPublicHolidays.mockImplementation(async (year: number) =>
-      year === 2027
-        ? [{ date: '2027-01-01', localName: 'New Year', name: 'New Year' }]
-        : [],
+    getPublicHolidays.mockImplementation(
+      async (_companyId: string, year: number) =>
+        year === 2027
+          ? [{ date: '2027-01-01', localName: 'New Year', name: 'New Year' }]
+          : [],
     );
     findUniqueUser.mockResolvedValue({ childCount: 0, leaveRequests: [] });
     create.mockResolvedValue({ id: 'request-id', workingDays: 2 });
 
-    await service.createLeaveRequest('user-id', {
+    await service.createLeaveRequest(companyId, 'user-id', {
       type: LeaveType.FAMILY_CARE,
       startDate: '2026-12-31',
       endDate: '2027-01-04',
@@ -190,6 +218,7 @@ describe('LeaveRequestsService workflows', () => {
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        companyId,
         workingDays: 2,
         annualUsages: {
           create: [
@@ -202,10 +231,11 @@ describe('LeaveRequestsService workflows', () => {
   });
 
   it('enforces each annual quota independently for a cross-year request', async () => {
-    getPublicHolidays.mockImplementation(async (year: number) =>
-      year === 2027
-        ? [{ date: '2027-01-01', localName: 'New Year', name: 'New Year' }]
-        : [],
+    getPublicHolidays.mockImplementation(
+      async (_companyId: string, year: number) =>
+        year === 2027
+          ? [{ date: '2027-01-01', localName: 'New Year', name: 'New Year' }]
+          : [],
     );
     findUniqueUser.mockResolvedValue({
       childCount: 0,
@@ -219,7 +249,7 @@ describe('LeaveRequestsService workflows', () => {
     });
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.FAMILY_CARE,
         startDate: '2026-12-31',
         endDate: '2027-01-04',
@@ -240,7 +270,7 @@ describe('LeaveRequestsService workflows', () => {
     create.mockResolvedValue({ id: 'request-id', workingDays: 0.5 });
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-09',
         endDate: '2026-03-09',
@@ -249,6 +279,7 @@ describe('LeaveRequestsService workflows', () => {
     ).resolves.toEqual({ id: 'request-id', workingDays: 0.5 });
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        companyId,
         startAfternoon: true,
         endMorning: false,
         workingDays: 0.5,
@@ -267,7 +298,7 @@ describe('LeaveRequestsService workflows', () => {
     ]);
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-09',
         endDate: '2026-03-09',
@@ -285,14 +316,14 @@ describe('LeaveRequestsService workflows', () => {
     };
 
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-10',
         endDate: '2026-03-09',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-07',
         endDate: '2026-03-08',
@@ -300,7 +331,7 @@ describe('LeaveRequestsService workflows', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(findMany).not.toHaveBeenCalled();
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-09',
         endDate: '2026-03-09',
@@ -321,7 +352,7 @@ describe('LeaveRequestsService workflows', () => {
       },
     ]);
     await expect(
-      service.createLeaveRequest('user-id', validDto),
+      service.createLeaveRequest(companyId, 'user-id', validDto),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(create).not.toHaveBeenCalled();
 
@@ -332,13 +363,28 @@ describe('LeaveRequestsService workflows', () => {
       leaveRequests: [],
     });
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.VACATION,
         startDate: '2026-03-09',
         endDate: '2026-03-10',
       }),
     ).rejects.toThrow('Insufficient vacation days available');
     expect(create).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('does not emit a created event when persisting a request fails', async () => {
+    create.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(
+      service.createLeaveRequest(companyId, 'user-id', {
+        type: LeaveType.SICK,
+        startDate: '2026-03-09',
+        endDate: '2026-03-09',
+      }),
+    ).rejects.toThrow('database unavailable');
+
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('validates and stores a selected backup team leader', async () => {
@@ -347,7 +393,7 @@ describe('LeaveRequestsService workflows', () => {
     findFirst.mockResolvedValue(null);
     create.mockResolvedValue({ id: 'request-id' });
 
-    await service.createLeaveRequest('user-id', {
+    await service.createLeaveRequest(companyId, 'user-id', {
       type: LeaveType.SICK,
       startDate: '2026-03-09',
       endDate: '2026-03-09',
@@ -357,6 +403,7 @@ describe('LeaveRequestsService workflows', () => {
     expect(findFirstUser).toHaveBeenCalledWith({
       where: {
         id: 'backup-leader-id',
+        companyId,
         role: 'TEAM_LEADER',
         isActive: true,
       },
@@ -364,6 +411,7 @@ describe('LeaveRequestsService workflows', () => {
     });
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        companyId,
         userId: 'user-id',
         backupTeamLeaderId: 'backup-leader-id',
       }),
@@ -371,7 +419,7 @@ describe('LeaveRequestsService workflows', () => {
 
     findUniqueUser.mockResolvedValue({ teamLeaderId: 'primary-leader-id' });
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-10',
         endDate: '2026-03-10',
@@ -379,7 +427,7 @@ describe('LeaveRequestsService workflows', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.createLeaveRequest('user-id', {
+      service.createLeaveRequest(companyId, 'user-id', {
         type: LeaveType.SICK,
         startDate: '2026-03-10',
         endDate: '2026-03-10',
@@ -400,13 +448,13 @@ describe('LeaveRequestsService workflows', () => {
     });
 
     await expect(
-      service.cancelLeaveRequest('request-id', 'user-id'),
+      service.cancelLeaveRequest(companyId, 'request-id', 'user-id'),
     ).resolves.toEqual({
       id: 'request-id',
       status: LeaveStatus.CANCELLED,
     });
     expect(update).toHaveBeenCalledWith({
-      where: { id: 'request-id' },
+      where: { id: 'request-id', companyId },
       data: { status: LeaveStatus.CANCELLED },
     });
 
@@ -416,15 +464,16 @@ describe('LeaveRequestsService workflows', () => {
       status: LeaveStatus.PENDING,
     });
     await expect(
-      service.cancelLeaveRequest('request-id', 'user-id'),
+      service.cancelLeaveRequest(companyId, 'request-id', 'user-id'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('lists requests for either leader and records the first authorized decision', async () => {
     findMany.mockResolvedValue([]);
-    await service.getTeamPendingRequests('leader-id');
+    await service.getTeamPendingRequests(companyId, 'leader-id');
     expect(findMany).toHaveBeenCalledWith({
       where: {
+        companyId,
         status: LeaveStatus.PENDING,
         OR: [
           { user: { is: { teamLeaderId: 'leader-id' } } },
@@ -435,32 +484,51 @@ describe('LeaveRequestsService workflows', () => {
       orderBy: { createdAt: 'desc' },
     });
 
+    const operationOrder: string[] = [];
     findUniqueRequest
-      .mockResolvedValueOnce({
-        id: 'request-id',
-        status: LeaveStatus.PENDING,
-        backupTeamLeaderId: 'backup-leader-id',
-        user: { teamLeaderId: 'leader-id' },
+      .mockImplementationOnce(async () => {
+        operationOrder.push('read-pending');
+        return {
+          id: 'request-id',
+          status: LeaveStatus.PENDING,
+          backupTeamLeaderId: 'backup-leader-id',
+          user: { teamLeaderId: 'leader-id' },
+        };
       })
-      .mockResolvedValueOnce({
-        id: 'request-id',
-        status: LeaveStatus.APPROVED,
-        reviewerId: 'backup-leader-id',
-        reviewer: { id: 'backup-leader-id', fullName: 'Backup Leader' },
+      .mockImplementationOnce(async () => {
+        operationOrder.push('read-reviewed');
+        return {
+          id: 'request-id',
+          status: LeaveStatus.APPROVED,
+          reviewerId: 'backup-leader-id',
+          reviewer: { id: 'backup-leader-id', fullName: 'Backup Leader' },
+        };
       });
-    updateMany.mockResolvedValue({ count: 1 });
+    updateMany.mockImplementation(async () => {
+      operationOrder.push('update');
+      return { count: 1 };
+    });
+    emit.mockImplementation(() => {
+      operationOrder.push('emit');
+    });
     const review: ReviewLeaveRequestDto = {
       status: LeaveStatus.APPROVED,
       reviewerComment: 'Approved',
     };
     await expect(
-      service.reviewLeaveRequest('request-id', 'backup-leader-id', review),
+      service.reviewLeaveRequest(
+        companyId,
+        'request-id',
+        'backup-leader-id',
+        review,
+      ),
     ).resolves.toMatchObject({
       reviewer: { id: 'backup-leader-id', fullName: 'Backup Leader' },
     });
     expect(updateMany).toHaveBeenCalledWith({
       where: {
         id: 'request-id',
+        companyId,
         status: LeaveStatus.PENDING,
         OR: [
           { user: { is: { teamLeaderId: 'backup-leader-id' } } },
@@ -473,6 +541,16 @@ describe('LeaveRequestsService workflows', () => {
         reviewerId: 'backup-leader-id',
       },
     });
+    expect(emit).toHaveBeenCalledExactlyOnceWith(
+      LeaveRequestApprovedEvent.eventName,
+      new LeaveRequestApprovedEvent(companyId, 'request-id'),
+    );
+    expect(operationOrder).toEqual([
+      'read-pending',
+      'update',
+      'read-reviewed',
+      'emit',
+    ]);
 
     findUniqueRequest.mockResolvedValue({
       id: 'request-id',
@@ -481,7 +559,7 @@ describe('LeaveRequestsService workflows', () => {
       backupTeamLeaderId: 'different-backup-id',
     });
     await expect(
-      service.reviewLeaveRequest('request-id', 'leader-id', review),
+      service.reviewLeaveRequest(companyId, 'request-id', 'leader-id', review),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     findUniqueRequest.mockResolvedValue({
@@ -492,16 +570,82 @@ describe('LeaveRequestsService workflows', () => {
     });
     updateMany.mockResolvedValue({ count: 0 });
     await expect(
-      service.reviewLeaveRequest('request-id', 'backup-leader-id', review),
+      service.reviewLeaveRequest(
+        companyId,
+        'request-id',
+        'backup-leader-id',
+        review,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('emits rejected events only after a successful Team Leader review', async () => {
+    findUniqueRequest
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.PENDING,
+        backupTeamLeaderId: null,
+        user: { teamLeaderId: 'leader-id' },
+      })
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.REJECTED,
+      });
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await service.reviewLeaveRequest(companyId, 'request-id', 'leader-id', {
+      status: LeaveStatus.REJECTED,
+    });
+
+    expect(emit).toHaveBeenCalledExactlyOnceWith(
+      LeaveRequestRejectedEvent.eventName,
+      new LeaveRequestRejectedEvent(companyId, 'request-id'),
+    );
+
+    emit.mockClear();
+    findUniqueRequest.mockResolvedValue({
+      id: 'request-id',
+      status: LeaveStatus.PENDING,
+      backupTeamLeaderId: null,
+      user: { teamLeaderId: 'leader-id' },
+    });
+    updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      service.reviewLeaveRequest(companyId, 'request-id', 'leader-id', {
+        status: LeaveStatus.REJECTED,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('does not emit a decision event when the updated request cannot be loaded', async () => {
+    findUniqueRequest
+      .mockResolvedValueOnce({
+        id: 'request-id',
+        status: LeaveStatus.PENDING,
+        backupTeamLeaderId: null,
+        user: { teamLeaderId: 'leader-id' },
+      })
+      .mockResolvedValueOnce(null);
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      service.reviewLeaveRequest(companyId, 'request-id', 'leader-id', {
+        status: LeaveStatus.APPROVED,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('lists pending requests from top-level team leaders for administrator review', async () => {
-    await service.getAdminPendingRequests();
+    await service.getAdminPendingRequests(companyId);
 
     expect(findMany).toHaveBeenCalledWith({
       where: {
+        companyId,
         status: LeaveStatus.PENDING,
         user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
       },
@@ -525,7 +669,7 @@ describe('LeaveRequestsService workflows', () => {
     updateMany.mockResolvedValue({ count: 1 });
 
     await expect(
-      service.reviewAdminRequest('request-id', 'admin-id', {
+      service.reviewAdminRequest(companyId, 'request-id', 'admin-id', {
         status: LeaveStatus.APPROVED,
         reviewerComment: 'Approved',
       }),
@@ -535,6 +679,7 @@ describe('LeaveRequestsService workflows', () => {
     expect(updateMany).toHaveBeenCalledWith({
       where: {
         id: 'request-id',
+        companyId,
         status: LeaveStatus.PENDING,
         user: { is: { role: Role.TEAM_LEADER, teamLeaderId: null } },
       },
@@ -544,6 +689,7 @@ describe('LeaveRequestsService workflows', () => {
         reviewerId: 'admin-id',
       },
     });
+    expect(emit).not.toHaveBeenCalled();
 
     findUniqueRequest.mockResolvedValue({
       id: 'subordinate-request',
@@ -551,7 +697,7 @@ describe('LeaveRequestsService workflows', () => {
       user: { role: Role.TEAM_LEADER, teamLeaderId: 'parent-leader-id' },
     });
     await expect(
-      service.reviewAdminRequest('subordinate-request', 'admin-id', {
+      service.reviewAdminRequest(companyId, 'subordinate-request', 'admin-id', {
         status: LeaveStatus.REJECTED,
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);

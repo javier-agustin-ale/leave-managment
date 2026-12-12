@@ -12,6 +12,7 @@ vi.mock('bcrypt', () => ({ compare: vi.fn() }));
 describe('AuthService', () => {
   const user = {
     id: 'user-id',
+    companyId: 'company-id',
     email: 'employee@example.com',
     password: 'stored-hash',
     fullName: 'Example Employee',
@@ -46,6 +47,7 @@ describe('AuthService', () => {
       accessToken: 'signed-token',
       user: {
         id: user.id,
+        companyId: user.companyId,
         email: user.email,
         fullName: user.fullName,
         role: user.role,
@@ -102,6 +104,7 @@ describe('AuthService', () => {
 
     await expect(authService.getCurrentUser(user.id)).resolves.toEqual({
       id: user.id,
+      companyId: user.companyId,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
@@ -112,6 +115,7 @@ describe('AuthService', () => {
       where: { id: user.id },
       select: {
         id: true,
+        companyId: true,
         email: true,
         fullName: true,
         role: true,
