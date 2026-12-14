@@ -6,9 +6,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
 import { HolidayCountryQueryDto } from './dto/holiday-country-query.dto.js';
 import { HolidayYearQueryDto } from './dto/holiday-year-query.dto.js';
 import { UpdateCompanySettingsDto } from './dto/update-company-settings.dto.js';
@@ -40,23 +42,30 @@ export class HolidaysController {
   @Get('settings')
   @ApiOperation({ summary: 'Get the company holiday country and region' })
   @ApiOkResponse({ description: 'Current company holiday settings' })
-  getSettings() {
-    return this.holidaysService.getSettings();
+  getSettings(@CurrentUser() user: AuthenticatedUser) {
+    return this.holidaysService.getSettings(user.companyId);
   }
 
   @Patch('settings')
   @Roles(Role.ADMINISTRATOR)
   @ApiOperation({ summary: 'Update the company holiday country and region' })
   @ApiOkResponse({ description: 'Updated company holiday settings' })
-  updateSettings(@Body() dto: UpdateCompanySettingsDto) {
-    return this.holidaysService.updateSettings(dto);
+  updateSettings(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateCompanySettingsDto,
+  ) {
+    return this.holidaysService.updateSettings(user.companyId, dto);
   }
 
   @Get()
   @ApiOperation({ summary: 'List public holidays for a year' })
   @ApiOkResponse({ description: 'Public holidays in the configured region' })
-  getPublicHolidays(@Query() query: HolidayYearQueryDto) {
+  getPublicHolidays(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: HolidayYearQueryDto,
+  ) {
     return this.holidaysService.getPublicHolidays(
+      user.companyId,
       query.year ?? new Date().getUTCFullYear(),
     );
   }

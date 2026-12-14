@@ -30,6 +30,7 @@ export class AuthService {
 
     const authenticatedUser: AuthenticatedUserProfile = {
       id: user.id,
+      companyId: user.companyId,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
@@ -51,6 +52,7 @@ export class AuthService {
       where: { id: userId },
       select: {
         id: true,
+        companyId: true,
         email: true,
         fullName: true,
         role: true,
@@ -66,6 +68,7 @@ export class AuthService {
 
     return {
       id: user.id,
+      companyId: user.companyId,
       email: user.email,
       fullName: user.fullName,
       role: user.role,

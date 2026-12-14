@@ -109,6 +109,28 @@
                     />
                   </svg>
                 }
+                @case ('integrations') {
+                  <svg viewBox="0 0 24 24" fill="none" class="size-5">
+                    <path
+                      d="M8.25 3.75v5.5a3.75 3.75 0 0 0 7.5 0v-5.5m-10.5 0h6m3 0h6M12 13v2.25a4.5 4.5 0 0 0 4.5 4.5h1.75m-2.25-2.25 2.25 2.25-2.25 2.25"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                }
+                @case ('settings') {
+                  <svg viewBox="0 0 24 24" fill="none" class="size-5">
+                    <path
+                      d="M12 15.25a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5Zm0-11v1.5m0 12.5v1.5m7.78-14.28-1.06 1.06m-8.84 8.84-1.06 1.06m14.28-7.78h-1.5m-12.5 0h-1.5m12.18 8.84-1.06-1.06m-8.84-8.84L7.82 6.53"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                    />
+                    <circle cx="12" cy="12" r="8.75" stroke="currentColor" stroke-width="1.6" />
+                  </svg>
+                }
               }
             </span>
             <span>{{ item.label }}</span>

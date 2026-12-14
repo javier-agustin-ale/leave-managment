@@ -66,13 +66,14 @@ export type UserAvailability = Omit<AvailabilityRecord, 'leaveRequests'> & {
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(dto: CreateUserDto): Promise<UserRecord> {
+  async create(companyId: string, dto: CreateUserDto): Promise<UserRecord> {
     if (dto.teamLeaderId) {
-      await this.validateActiveTeamLeader(dto.teamLeaderId);
+      await this.validateActiveTeamLeader(companyId, dto.teamLeaderId);
     }
 
     return this.prisma.user.create({
       data: {
+        companyId,
         email: dto.email,
         password: await hash(dto.password, 10),
         fullName: dto.fullName,
@@ -85,22 +86,27 @@ export class UsersService {
     });
   }
 
-  list(): Promise<UserRecord[]> {
+  list(companyId: string): Promise<UserRecord[]> {
     return this.prisma.user.findMany({
+      where: { companyId },
       select: adminUserSelect,
       orderBy: { fullName: 'asc' },
     });
   }
 
-  async update(id: string, dto: UpdateUserDto): Promise<UserRecord> {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateUserDto,
+  ): Promise<UserRecord> {
     if (dto.teamLeaderId) {
-      await this.validateActiveTeamLeader(dto.teamLeaderId, id);
+      await this.validateActiveTeamLeader(companyId, dto.teamLeaderId, id);
     }
 
-    await this.ensureUserExists(id);
+    await this.ensureUserExists(companyId, id);
 
     return this.prisma.user.update({
-      where: { id },
+      where: { id, companyId },
       data: {
         fullName: dto.fullName,
         role: dto.role,
@@ -113,17 +119,18 @@ export class UsersService {
     });
   }
 
-  async deactivate(id: string): Promise<UserRecord> {
-    await this.ensureUserExists(id);
+  async deactivate(companyId: string, id: string): Promise<UserRecord> {
+    await this.ensureUserExists(companyId, id);
 
     return this.prisma.user.update({
-      where: { id },
+      where: { id, companyId },
       data: { isActive: false },
       select: adminUserSelect,
     });
   }
 
   async getAvailability(
+    companyId: string,
     query: AvailabilityQueryDto,
   ): Promise<UserAvailability[]> {
     const today = new Date().toISOString().slice(0, 10);
@@ -142,6 +149,7 @@ export class UsersService {
 
     const users = await this.prisma.user.findMany({
       where: {
+        companyId,
         isActive: true,
         ...(query.teamLeaderId ? { teamLeaderId: query.teamLeaderId } : {}),
       },
@@ -167,12 +175,11 @@ export class UsersService {
             ? AvailabilityStatus.ABSENT
             : AvailabilityStatus.PRESENT,
       }))
-      .filter(
-        (user) => !query.status || user.presenceStatus === query.status,
-      );
+      .filter((user) => !query.status || user.presenceStatus === query.status);
   }
 
   private async validateActiveTeamLeader(
+    companyId: string,
     id: string,
     userId?: string,
   ): Promise<void> {
@@ -181,7 +188,7 @@ export class UsersService {
     }
 
     const teamLeader = await this.prisma.user.findFirst({
-      where: { id, isActive: true, role: Role.TEAM_LEADER },
+      where: { id, companyId, isActive: true, role: Role.TEAM_LEADER },
       select: { id: true },
     });
 
@@ -190,9 +197,9 @@ export class UsersService {
     }
   }
 
-  private async ensureUserExists(id: string): Promise<void> {
+  private async ensureUserExists(companyId: string, id: string): Promise<void> {
     const user = await this.prisma.user.findUnique({
-      where: { id },
+      where: { id, companyId },
       select: { id: true },
     });
 

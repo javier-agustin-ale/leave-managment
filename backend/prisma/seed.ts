@@ -3,17 +3,28 @@ import { PrismaClient, Role } from '@prisma/client';
 
 const prisma = new PrismaClient();
 const saltRounds = 10;
+const DEFAULT_COMPANY_ID = '00000000-0000-4000-8000-000000000001';
 
 async function seed() {
   const adminPassword = await hash('Admin123!', saltRounds);
   const leaderPassword = await hash('Leader123!', saltRounds);
   const employeePassword = await hash('Employee123!', saltRounds);
-
-  await prisma.companySettings.upsert({
-    where: { id: 'default' },
+  const company = await prisma.company.upsert({
+    where: { slug: 'default' },
     update: {},
     create: {
-      id: 'default',
+      id: DEFAULT_COMPANY_ID,
+      name: 'Default Company',
+      slug: 'default',
+    },
+  });
+
+  await prisma.companySettings.upsert({
+    where: { companyId: company.id },
+    update: {},
+    create: {
+      id: company.id,
+      companyId: company.id,
       countryCode: 'DE',
       countryName: 'Germany',
       regionCode: null,
@@ -23,6 +34,7 @@ async function seed() {
   await prisma.user.upsert({
     where: { email: 'admin@company.com' },
     update: {
+      companyId: company.id,
       fullName: 'System Administrator',
       password: adminPassword,
       role: Role.ADMINISTRATOR,
@@ -30,6 +42,7 @@ async function seed() {
       isActive: true,
     },
     create: {
+      companyId: company.id,
       email: 'admin@company.com',
       fullName: 'System Administrator',
       password: adminPassword,
@@ -40,6 +53,7 @@ async function seed() {
   const leader = await prisma.user.upsert({
     where: { email: 'leader@company.com' },
     update: {
+      companyId: company.id,
       fullName: 'Team Leader',
       password: leaderPassword,
       role: Role.TEAM_LEADER,
@@ -47,6 +61,7 @@ async function seed() {
       isActive: true,
     },
     create: {
+      companyId: company.id,
       email: 'leader@company.com',
       fullName: 'Team Leader',
       password: leaderPassword,
@@ -61,6 +76,7 @@ async function seed() {
     await prisma.user.upsert({
       where: { email },
       update: {
+        companyId: company.id,
         fullName,
         password: employeePassword,
         role: Role.EMPLOYEE,
@@ -68,6 +84,7 @@ async function seed() {
         isActive: true,
       },
       create: {
+        companyId: company.id,
         email,
         fullName,
         password: employeePassword,

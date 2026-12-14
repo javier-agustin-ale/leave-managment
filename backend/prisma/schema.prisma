@@ -29,56 +29,171 @@ enum LeaveStatus {
   CANCELLED
 }
 
+enum SlackConnectionStatus {
+  NOT_CONFIGURED
+  PENDING
+  CONNECTED
+  FAILED
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum NotificationEventType {
+  LEAVE_REQUEST_CREATED
+  LEAVE_REQUEST_APPROVED
+  LEAVE_REQUEST_REJECTED
+}
+
+enum NotificationChannel {
+  email
+  slack
+}
+
+enum NotificationFailureCode {
+  configuration_error
+  http_error
+  invalid_message
+  invalid_response
+  missing_company_context
+  not_configured
+  provider_unavailable
+  request_timeout
+  transport_error
+  not_implemented
+}
+
 model CompanySettings {
   id          String   @id @default("default")
+  companyId   String   @unique @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   countryCode String   @default("DE")
   countryName String   @default("Germany")
   regionCode  String?
   updatedAt   DateTime @updatedAt
 }
 
+model Company {
+  id                     String                       @id @default(uuid()) @db.Uuid
+  name                   String
+  slug                   String                       @unique
+  users                  User[]
+  leaveRequests          LeaveRequest[]
+  settings               CompanySettings?
+  notificationSettings   CompanyNotificationSettings?
+  slackIntegration       CompanySlackIntegration?
+  notificationDeliveries NotificationDelivery[]
+  createdAt              DateTime                     @default(now())
+  updatedAt              DateTime                     @updatedAt
+}
+
+model CompanySlackIntegration {
+  companyId           String                @id @db.Uuid
+  company             Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enabled             Boolean               @default(false)
+  webhookUrlEncrypted String?
+  channelName         String?
+  connectionStatus    SlackConnectionStatus @default(NOT_CONFIGURED)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+}
+
+model CompanyNotificationSettings {
+  companyId    String   @id @db.Uuid
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  emailEnabled Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
+}
+
 model User {
-  id                      String         @id @default(uuid()) @db.Uuid
-  email                   String         @unique
+  id                      String                       @id @default(uuid()) @db.Uuid
+  companyId               String                       @db.Uuid
+  company                 Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email                   String                       @unique
   password                String
   fullName                String
-  role                    Role           @default(EMPLOYEE)
-  annualVacationAllowance Int            @default(20)
-  childCount              Int            @default(0)
-  isActive                Boolean        @default(true)
-  teamLeaderId            String?        @db.Uuid
-  teamLeader              User?          @relation("TeamMembers", fields: [teamLeaderId], references: [id], onDelete: SetNull)
-  teamMembers             User[]         @relation("TeamMembers")
-  backupReviewedRequests  LeaveRequest[] @relation("BackupReviewRequests")
-  reviewedLeaveRequests   LeaveRequest[] @relation("LeaveRequestReviewer")
+  role                    Role                         @default(EMPLOYEE)
+  annualVacationAllowance Int                          @default(20)
+  childCount              Int                          @default(0)
+  isActive                Boolean                      @default(true)
+  teamLeaderId            String?                      @db.Uuid
+  teamLeader              User?                        @relation("TeamMembers", fields: [teamLeaderId], references: [id], onDelete: SetNull)
+  teamMembers             User[]                       @relation("TeamMembers")
+  notificationPreferences UserNotificationPreferences?
+  notificationDeliveries  NotificationDelivery[]       @relation("NotificationRecipient")
+  backupReviewedRequests  LeaveRequest[]               @relation("BackupReviewRequests")
+  reviewedLeaveRequests   LeaveRequest[]               @relation("LeaveRequestReviewer")
   leaveRequests           LeaveRequest[]
-  createdAt               DateTime       @default(now())
-  updatedAt               DateTime       @updatedAt
+  createdAt               DateTime                     @default(now())
+  updatedAt               DateTime                     @updatedAt
+
+  @@unique([id, companyId])
+  @@index([companyId, role])
+}
+
+model UserNotificationPreferences {
+  userId       String   @id @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailEnabled Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
 }
 
 model LeaveRequest {
-  id                 String      @id @default(uuid()) @db.Uuid
-  userId             String      @db.Uuid
-  user               User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  backupTeamLeaderId String?     @db.Uuid
-  backupTeamLeader   User?       @relation("BackupReviewRequests", fields: [backupTeamLeaderId], references: [id], onDelete: SetNull)
-  reviewerId         String?     @db.Uuid
-  reviewer           User?       @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
-  type               LeaveType
-  startDate          DateTime
-  endDate            DateTime
-  startAfternoon     Boolean     @default(false)
-  endMorning         Boolean     @default(false)
-  workingDays        Float
-  reason             String?
-  reviewerComment    String?
-  status             LeaveStatus @default(PENDING)
-  annualUsages       LeaveRequestAnnualUsage[]
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  id                     String                    @id @default(uuid()) @db.Uuid
+  companyId              String                    @db.Uuid
+  company                Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId                 String                    @db.Uuid
+  user                   User                      @relation(fields: [userId, companyId], references: [id, companyId], onDelete: Cascade)
+  backupTeamLeaderId     String?                   @db.Uuid
+  backupTeamLeader       User?                     @relation("BackupReviewRequests", fields: [backupTeamLeaderId], references: [id], onDelete: SetNull)
+  reviewerId             String?                   @db.Uuid
+  reviewer               User?                     @relation("LeaveRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  type                   LeaveType
+  startDate              DateTime
+  endDate                DateTime
+  startAfternoon         Boolean                   @default(false)
+  endMorning             Boolean                   @default(false)
+  workingDays            Float
+  reason                 String?
+  reviewerComment        String?
+  status                 LeaveStatus               @default(PENDING)
+  annualUsages           LeaveRequestAnnualUsage[]
+  notificationDeliveries NotificationDelivery[]
+  createdAt              DateTime                  @default(now())
+  updatedAt              DateTime                  @updatedAt
 
+  @@index([companyId, status])
   @@index([backupTeamLeaderId])
   @@index([reviewerId])
+}
+
+model NotificationDelivery {
+  id              String                     @id @default(uuid()) @db.Uuid
+  companyId       String                     @db.Uuid
+  company         Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leaveRequestId  String?                    @db.Uuid
+  leaveRequest    LeaveRequest?              @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  recipientUserId String?                    @db.Uuid
+  recipient       User?                      @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  channel         NotificationChannel
+  eventType       NotificationEventType
+  status          NotificationDeliveryStatus @default(PENDING)
+  errorInfo       NotificationFailureCode?
+  attemptCount    Int                        @default(0)
+  nextAttemptAt   DateTime?                  @default(now())
+  lockedAt        DateTime?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  @@unique([companyId, leaveRequestId, recipientUserId, channel, eventType])
+  @@index([companyId, createdAt])
+  @@index([companyId, status, createdAt])
+  @@index([companyId, leaveRequestId])
+  @@index([companyId, recipientUserId])
+  @@index([status, nextAttemptAt])
 }
 
 model LeaveRequestAnnualUsage {

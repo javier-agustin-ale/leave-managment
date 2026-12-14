@@ -17,6 +17,17 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'my-space' },
       {
+        path: 'settings/notifications',
+        title: 'Notification Preferences',
+        data: {
+          description: 'Choose how you receive your leave request updates.',
+        },
+        loadComponent: () =>
+          import('./features/settings/notification-preferences').then(
+            (module) => module.NotificationPreferences,
+          ),
+      },
+      {
         path: 'my-space',
         canActivate: [roleGuard(['EMPLOYEE', 'TEAM_LEADER'])],
         title: 'My Space',
@@ -73,11 +84,25 @@ export const routes: Routes = [
               ),
           },
           {
+            path: 'integrations',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            title: 'Integrations',
+            data: {
+              description:
+                'Configure Slack and company email notifications.',
+            },
+            loadComponent: () =>
+              import('./features/admin/integrations/integrations').then(
+                (module) => module.AdminIntegrations,
+              ),
+          },
+          {
             path: 'leader-approvals',
             canActivate: [roleGuard(['ADMINISTRATOR'])],
             title: 'Leader Approvals',
             data: {
-              description: 'Review leave requests from top-level team leaders.',
+              description:
+                'Review leave requests from top-level team leaders.',
             },
             loadComponent: () =>
               import('./features/team-approvals/team-approvals').then(

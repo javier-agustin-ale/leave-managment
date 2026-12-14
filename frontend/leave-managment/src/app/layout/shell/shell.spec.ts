@@ -44,10 +44,12 @@ describe('Shell', () => {
     const element = fixture.nativeElement as HTMLElement;
     const navigation = element.querySelector('nav')?.textContent ?? '';
 
+    expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('My Space');
     expect(navigation).not.toContain('Team Approvals');
     expect(navigation).not.toContain('Company Availability');
     expect(navigation).not.toContain('Manage Users');
+    expect(navigation).not.toContain('Integrations');
     expect(element.textContent).toContain('Taylor Employee');
     expect(element.textContent).toContain('Employee');
   });
@@ -62,12 +64,14 @@ describe('Shell', () => {
 
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
     expect(navigation).toContain('My Space');
+    expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('Team Approvals');
     expect(
       fixture.nativeElement.querySelector('[aria-label="1 pending team requests"]')?.textContent,
     ).toContain('1');
     expect(navigation).not.toContain('Company Availability');
     expect(navigation).not.toContain('Manage Users');
+    expect(navigation).not.toContain('Integrations');
   });
 
   it('shows admin navigation only to administrators', () => {
@@ -82,9 +86,11 @@ describe('Shell', () => {
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
     expect(navigation).not.toContain('My Space');
     expect(navigation).not.toContain('Team Approvals');
+    expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('Leader Approvals');
     expect(navigation).toContain('Company Availability');
     expect(navigation).toContain('Manage Users');
+    expect(navigation).toContain('Integrations');
     expect(
       fixture.nativeElement.querySelector('[aria-label="3 pending team requests"]'),
     ).toBeNull();

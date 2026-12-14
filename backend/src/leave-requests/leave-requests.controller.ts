@@ -42,7 +42,11 @@ export class LeaveRequestsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: LeaveBalanceQueryDto,
   ) {
-    return this.leaveRequestsService.getUserBalance(user.id, query.year);
+    return this.leaveRequestsService.getUserBalance(
+      user.companyId,
+      user.id,
+      query.year,
+    );
   }
 
   @Get('my-requests')
@@ -50,7 +54,7 @@ export class LeaveRequestsController {
   @ApiOperation({ summary: 'List the current user leave requests' })
   @ApiOkResponse({ description: 'Leave requests created by the current user' })
   getMyRequests(@CurrentUser() user: AuthenticatedUser) {
-    return this.leaveRequestsService.getMyRequests(user.id);
+    return this.leaveRequestsService.getMyRequests(user.companyId, user.id);
   }
 
   @Post()
@@ -61,7 +65,11 @@ export class LeaveRequestsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateLeaveRequestDto,
   ) {
-    return this.leaveRequestsService.createLeaveRequest(user.id, dto);
+    return this.leaveRequestsService.createLeaveRequest(
+      user.companyId,
+      user.id,
+      dto,
+    );
   }
 
   @Get('backup-reviewers')
@@ -73,7 +81,10 @@ export class LeaveRequestsController {
     description: 'Active team leaders eligible for request review',
   })
   getBackupReviewers(@CurrentUser() user: AuthenticatedUser) {
-    return this.leaveRequestsService.getBackupReviewers(user.id);
+    return this.leaveRequestsService.getBackupReviewers(
+      user.companyId,
+      user.id,
+    );
   }
 
   @Patch(':id/cancel')
@@ -84,7 +95,11 @@ export class LeaveRequestsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.leaveRequestsService.cancelLeaveRequest(id, user.id);
+    return this.leaveRequestsService.cancelLeaveRequest(
+      user.companyId,
+      id,
+      user.id,
+    );
   }
 
   @Get('team-pending')
@@ -92,7 +107,10 @@ export class LeaveRequestsController {
   @ApiOperation({ summary: 'List pending leave requests from team members' })
   @ApiOkResponse({ description: 'Pending leave requests from team members' })
   getTeamPending(@CurrentUser() user: AuthenticatedUser) {
-    return this.leaveRequestsService.getTeamPendingRequests(user.id);
+    return this.leaveRequestsService.getTeamPendingRequests(
+      user.companyId,
+      user.id,
+    );
   }
 
   @Get('admin-pending')
@@ -101,8 +119,8 @@ export class LeaveRequestsController {
     summary: 'List pending requests from top-level team leaders',
   })
   @ApiOkResponse({ description: 'Pending requests for administrator review' })
-  getAdminPending() {
-    return this.leaveRequestsService.getAdminPendingRequests();
+  getAdminPending(@CurrentUser() user: AuthenticatedUser) {
+    return this.leaveRequestsService.getAdminPendingRequests(user.companyId);
   }
 
   @Patch(':id/review')
@@ -114,7 +132,12 @@ export class LeaveRequestsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: ReviewLeaveRequestDto,
   ) {
-    return this.leaveRequestsService.reviewLeaveRequest(id, user.id, dto);
+    return this.leaveRequestsService.reviewLeaveRequest(
+      user.companyId,
+      id,
+      user.id,
+      dto,
+    );
   }
 
   @Patch(':id/admin-review')
@@ -128,6 +151,11 @@ export class LeaveRequestsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: ReviewLeaveRequestDto,
   ) {
-    return this.leaveRequestsService.reviewAdminRequest(id, user.id, dto);
+    return this.leaveRequestsService.reviewAdminRequest(
+      user.companyId,
+      id,
+      user.id,
+      dto,
+    );
   }
 }

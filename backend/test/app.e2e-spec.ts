@@ -3,7 +3,9 @@ import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 import { AppModule } from './../src/app.module.js';
+import { NotificationHistoryService } from '../src/notifications/notification-history.service.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -11,7 +13,10 @@ describe('AppController (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(NotificationHistoryService)
+      .useValue({ claimDue: vi.fn().mockResolvedValue([]) })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();

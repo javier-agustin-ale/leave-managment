@@ -66,10 +66,10 @@ describe('HolidaysService', () => {
       { date: '2026-05-01', localName: 'Labour Day', name: 'Labour Day' },
     ];
     await expect(
-      service.getPublicHolidays(2026, 'DE', 'DE-BY'),
+      service.getPublicHolidays('company-id', 2026, 'DE', 'DE-BY'),
     ).resolves.toEqual(expected);
     await expect(
-      service.getPublicHolidays(2026, 'DE', 'DE-BY'),
+      service.getPublicHolidays('company-id', 2026, 'DE', 'DE-BY'),
     ).resolves.toEqual(expected);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -78,21 +78,23 @@ describe('HolidaysService', () => {
     );
   });
 
-  it('creates default company settings when they are missing', async () => {
+  it('creates settings for the current company when they are missing', async () => {
     const settings = {
-      id: 'default',
+      id: 'company-id',
+      companyId: 'company-id',
       countryCode: 'DE',
       countryName: 'Germany',
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     };
     upsertSettings.mockResolvedValue(settings);
 
-    await expect(service.getSettings()).resolves.toEqual(settings);
+    await expect(service.getSettings('company-id')).resolves.toEqual(settings);
     expect(upsertSettings).toHaveBeenCalledWith({
-      where: { id: 'default' },
+      where: { companyId: 'company-id' },
       update: {},
       create: {
-        id: 'default',
+        id: 'company-id',
+        companyId: 'company-id',
         countryCode: 'DE',
         countryName: 'Germany',
         regionCode: null,
@@ -151,7 +153,8 @@ describe('HolidaysService', () => {
 
   it('uses the configured region when listing holidays', async () => {
     upsertSettings.mockResolvedValue({
-      id: 'default',
+      id: 'company-id',
+      companyId: 'company-id',
       countryCode: 'DE',
       countryName: 'Germany',
       regionCode: 'DE-BY',
@@ -189,7 +192,9 @@ describe('HolidaysService', () => {
       ),
     );
 
-    await expect(service.getPublicHolidays(2026)).resolves.toEqual([
+    await expect(
+      service.getPublicHolidays('company-id', 2026),
+    ).resolves.toEqual([
       { date: '2026-01-01', localName: 'New Year', name: 'New Year' },
       { date: '2026-02-01', localName: 'Bavarian Day', name: 'Bavarian Day' },
     ]);

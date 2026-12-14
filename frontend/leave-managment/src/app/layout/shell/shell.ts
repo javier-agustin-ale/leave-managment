@@ -4,7 +4,13 @@ import { AuthService } from '../../core/auth/auth.service';
 import { Role } from '../../core/models/models';
 import { LeaveRequestsService } from '../../core/services/leave-requests.service';
 
-type NavigationIcon = 'space' | 'approvals' | 'availability' | 'users';
+type NavigationIcon =
+  | 'space'
+  | 'approvals'
+  | 'availability'
+  | 'users'
+  | 'integrations'
+  | 'settings';
 
 interface NavigationItem {
   label: string;
@@ -43,6 +49,11 @@ export class Shell {
     const role = this.authService.userRole();
     const items: NavigationItem[] = [
       {
+        label: 'Notification Preferences',
+        route: '/settings/notifications',
+        icon: 'settings',
+      },
+      {
         label: 'My Space',
         route: '/my-space',
         icon: 'space',
@@ -64,6 +75,12 @@ export class Shell {
         label: 'Manage Users',
         route: '/admin/users',
         icon: 'users',
+        roles: ['ADMINISTRATOR'],
+      },
+      {
+        label: 'Integrations',
+        route: '/admin/integrations',
+        icon: 'integrations',
         roles: ['ADMINISTRATOR'],
       },
       {

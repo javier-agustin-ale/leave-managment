@@ -35,6 +35,7 @@ describe('JwtStrategy', () => {
   it('attaches the current active user fields from Prisma', async () => {
     findUnique.mockResolvedValue({
       id: 'user-id',
+      companyId: 'company-id',
       email: 'employee@example.com',
       role: Role.EMPLOYEE,
       teamLeaderId: 'leader-id',
@@ -43,6 +44,7 @@ describe('JwtStrategy', () => {
 
     await expect(strategy.validate({ sub: 'user-id' })).resolves.toEqual({
       id: 'user-id',
+      companyId: 'company-id',
       email: 'employee@example.com',
       role: Role.EMPLOYEE,
       teamLeaderId: 'leader-id',
@@ -51,6 +53,7 @@ describe('JwtStrategy', () => {
       where: { id: 'user-id' },
       select: {
         id: true,
+        companyId: true,
         email: true,
         role: true,
         teamLeaderId: true,
@@ -67,6 +70,7 @@ describe('JwtStrategy', () => {
 
     findUnique.mockResolvedValue({
       id: 'inactive-user',
+      companyId: 'company-id',
       email: 'inactive@example.com',
       role: Role.EMPLOYEE,
       teamLeaderId: null,

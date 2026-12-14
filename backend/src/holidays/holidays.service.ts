@@ -38,7 +38,6 @@ interface NagerCountry {
 }
 
 const API_BASE_URL = 'https://nagerholidays.com/api/v4';
-const SETTINGS_ID = 'default';
 const GERMAN_STATES: AvailableRegion[] = [
   { regionCode: 'DE-BW', name: 'Baden-Württemberg' },
   { regionCode: 'DE-BY', name: 'Bavaria' },
@@ -119,12 +118,13 @@ export class HolidaysService {
     return regions;
   }
 
-  getSettings(): Promise<CompanySettings> {
+  getSettings(companyId: string): Promise<CompanySettings> {
     return this.prisma.companySettings.upsert({
-      where: { id: SETTINGS_ID },
+      where: { companyId },
       update: {},
       create: {
-        id: SETTINGS_ID,
+        id: companyId,
+        companyId,
         countryCode: 'DE',
         countryName: 'Germany',
         regionCode: null,
@@ -132,11 +132,14 @@ export class HolidaysService {
     });
   }
 
-  updateSettings(dto: {
-    countryCode: string;
-    countryName: string;
-    regionCode?: string | null;
-  }): Promise<CompanySettings> {
+  updateSettings(
+    companyId: string,
+    dto: {
+      countryCode: string;
+      countryName: string;
+      regionCode?: string | null;
+    },
+  ): Promise<CompanySettings> {
     if (dto.regionCode && !dto.regionCode.startsWith(`${dto.countryCode}-`)) {
       throw new BadRequestException(
         'The selected region does not belong to the selected country',
@@ -144,14 +147,15 @@ export class HolidaysService {
     }
 
     return this.prisma.companySettings.upsert({
-      where: { id: SETTINGS_ID },
+      where: { companyId },
       update: {
         countryCode: dto.countryCode,
         countryName: dto.countryName,
         regionCode: dto.regionCode ?? null,
       },
       create: {
-        id: SETTINGS_ID,
+        id: companyId,
+        companyId,
         countryCode: dto.countryCode,
         countryName: dto.countryName,
         regionCode: dto.regionCode ?? null,
@@ -160,6 +164,7 @@ export class HolidaysService {
   }
 
   async getPublicHolidays(
+    companyId: string,
     year: number,
     countryCode?: string,
     regionCode?: string,
@@ -167,7 +172,7 @@ export class HolidaysService {
     let selectedCountryCode = countryCode;
     let selectedRegionCode = regionCode;
     if (selectedCountryCode === undefined) {
-      const settings = await this.getSettings();
+      const settings = await this.getSettings(companyId);
       selectedCountryCode = settings.countryCode;
       selectedRegionCode ??= settings.regionCode ?? undefined;
     }

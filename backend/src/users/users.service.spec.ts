@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 vi.mock('bcrypt', () => ({ hash: vi.fn() }));
 
 describe('UsersService', () => {
+  const companyId = 'company-id';
   const findFirst = vi.fn();
   const findMany = vi.fn();
   const create = vi.fn();
@@ -41,7 +42,7 @@ describe('UsersService', () => {
     create.mockResolvedValue(user);
 
     await expect(
-      usersService.create({
+      usersService.create(companyId, {
         email: user.email,
         password: 'plain-password',
         fullName: user.fullName,
@@ -53,6 +54,7 @@ describe('UsersService', () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          companyId,
           password: 'hashed-password',
           childCount: 0,
         }),
@@ -67,7 +69,7 @@ describe('UsersService', () => {
       childCount: 2,
     };
     create.mockResolvedValue(user);
-    await usersService.create({
+    await usersService.create(companyId, {
       email: 'employee@example.com',
       password: 'plain-password',
       fullName: 'Example Employee',
@@ -83,7 +85,9 @@ describe('UsersService', () => {
 
     findUnique.mockResolvedValue({ id: user.id });
     update.mockResolvedValue({ ...user, childCount: 3 });
-    await usersService.update(user.id, { childCount: 3 } as UpdateUserDto);
+    await usersService.update(companyId, user.id, {
+      childCount: 3,
+    } as UpdateUserDto);
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ childCount: 3 }),
@@ -96,7 +100,7 @@ describe('UsersService', () => {
     findFirst.mockResolvedValue(null);
 
     await expect(
-      usersService.create({
+      usersService.create(companyId, {
         email: 'employee@example.com',
         password: 'plain-password',
         fullName: 'Example Employee',
@@ -108,6 +112,22 @@ describe('UsersService', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('does not update users belonging to another company', async () => {
+    findUnique.mockResolvedValue(null);
+
+    await expect(
+      usersService.update(companyId, 'other-company-user', {
+        fullName: 'Updated name',
+      } as UpdateUserDto),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: 'other-company-user', companyId },
+      select: { id: true },
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('accepts only active team leaders as approvers and prevents self-assignment', async () => {
     findFirst.mockResolvedValue({ id: 'leader-id' });
     create.mockResolvedValue({
@@ -115,7 +135,7 @@ describe('UsersService', () => {
       teamLeaderId: 'leader-id',
     });
 
-    await usersService.create({
+    await usersService.create(companyId, {
       email: 'employee@example.com',
       password: 'plain-password',
       fullName: 'Example Employee',
@@ -124,12 +144,17 @@ describe('UsersService', () => {
     } as CreateUserDto);
 
     expect(findFirst).toHaveBeenCalledWith({
-      where: { id: 'leader-id', isActive: true, role: Role.TEAM_LEADER },
+      where: {
+        id: 'leader-id',
+        companyId,
+        isActive: true,
+        role: Role.TEAM_LEADER,
+      },
       select: { id: true },
     });
 
     await expect(
-      usersService.update('leader-id', {
+      usersService.update(companyId, 'leader-id', {
         teamLeaderId: 'leader-id',
       } as UpdateUserDto),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -164,7 +189,7 @@ describe('UsersService', () => {
     findMany.mockResolvedValue([absentUser, presentUser]);
 
     await expect(
-      usersService.getAvailability({
+      usersService.getAvailability(companyId, {
         startDate: '2026-03-10',
         endDate: '2026-03-10',
         status: AvailabilityStatus.ABSENT,
@@ -176,7 +201,7 @@ describe('UsersService', () => {
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, teamLeaderId: 'leader-id' },
+        where: { companyId, isActive: true, teamLeaderId: 'leader-id' },
         select: expect.objectContaining({
           leaveRequests: {
             where: {

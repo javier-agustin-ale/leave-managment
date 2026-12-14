@@ -24,6 +24,13 @@ npm run start:dev
 The API listens on port `3000`; OpenAPI documentation is available at
 [`http://localhost:3000/api/docs`](http://localhost:3000/api/docs).
 
+## Slack webhook encryption
+
+Set `SLACK_WEBHOOK_ENCRYPTION_KEY` to a securely stored 32-byte hexadecimal
+key before configuring Slack integrations. Generate a local key with
+`openssl rand -hex 32`; do not commit the generated value. Keep the key backed
+up securely, as saved webhook URLs cannot be decrypted without it.
+
 ## Administrator user management
 
 The `/users` endpoints require a Bearer access token and the
