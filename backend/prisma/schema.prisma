@@ -182,14 +182,18 @@ model NotificationDelivery {
   eventType       NotificationEventType
   status          NotificationDeliveryStatus @default(PENDING)
   errorInfo       NotificationFailureCode?
-  attemptCount    Int                        @default(1)
+  attemptCount    Int                        @default(0)
+  nextAttemptAt   DateTime?                  @default(now())
+  lockedAt        DateTime?
   createdAt       DateTime                   @default(now())
   updatedAt       DateTime                   @updatedAt
 
+  @@unique([companyId, leaveRequestId, recipientUserId, channel, eventType])
   @@index([companyId, createdAt])
   @@index([companyId, status, createdAt])
   @@index([companyId, leaveRequestId])
   @@index([companyId, recipientUserId])
+  @@index([status, nextAttemptAt])
 }
 
 model LeaveRequestAnnualUsage {

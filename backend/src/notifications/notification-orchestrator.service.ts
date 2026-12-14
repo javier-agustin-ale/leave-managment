@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
   Role,
@@ -14,7 +19,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { NotificationsService } from './notifications.service.js';
-import { NotificationHistoryService } from './notification-history.service.js';
+import {
+  NotificationHistoryService,
+  type ClaimedNotificationDelivery,
+} from './notification-history.service.js';
 import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import type {
@@ -47,9 +55,12 @@ type RequestNotificationDetails = {
 
 type NotificationStatus = 'created' | 'approved' | 'rejected';
 
+const RETRY_POLL_INTERVAL_MS = 10_000;
+
 @Injectable()
-export class NotificationOrchestrator {
+export class NotificationOrchestrator implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationOrchestrator.name);
+  private retryTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -59,6 +70,31 @@ export class NotificationOrchestrator {
     private readonly slackTemplates: LeaveRequestSlackTemplates,
     private readonly emailTemplates: LeaveRequestEmailTemplates,
   ) {}
+
+  onModuleInit(): void {
+    void this.processDueNotifications().catch(() => {
+      this.logger.error('Unable to process pending notification deliveries');
+    });
+    this.retryTimer = setInterval(() => {
+      void this.processDueNotifications().catch(() => {
+        this.logger.error('Unable to process pending notification deliveries');
+      });
+    }, RETRY_POLL_INTERVAL_MS);
+    this.retryTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.retryTimer) {
+      clearInterval(this.retryTimer);
+    }
+  }
+
+  async processDueNotifications(): Promise<void> {
+    const deliveries = await this.history.claimDue();
+    await Promise.all(
+      deliveries.map((delivery) => this.deliverClaimed(delivery)),
+    );
+  }
 
   @OnEvent(LeaveRequestCreatedEvent.eventName)
   async handleRequestCreated(event: LeaveRequestCreatedEvent): Promise<void> {
@@ -96,13 +132,7 @@ export class NotificationOrchestrator {
       return;
     }
 
-    await this.dispatch(
-      event,
-      request,
-      recipient,
-      'created',
-      recipient.fullName,
-    );
+    await this.dispatch(event, request, recipient, 'created');
   }
 
   @OnEvent(LeaveRequestApprovedEvent.eventName)
@@ -133,13 +163,7 @@ export class NotificationOrchestrator {
       return;
     }
 
-    await this.dispatch(
-      event,
-      request,
-      request.user,
-      status,
-      request.reviewer.fullName,
-    );
+    await this.dispatch(event, request, request.user, status);
   }
 
   private getRequest(
@@ -177,7 +201,6 @@ export class NotificationOrchestrator {
     request: RequestNotificationDetails,
     recipient: RequestNotificationRecipient,
     status: NotificationStatus,
-    teamLeaderName: string,
   ): Promise<void> {
     const preferences = recipient.notificationPreferences;
     const [settings, slackEnabled] = await Promise.all([
@@ -188,32 +211,18 @@ export class NotificationOrchestrator {
       this.isSlackIntegrationEnabled(event),
     ]);
 
-    const messageContentByChannel = this.createMessages(
-      request,
-      status,
-      teamLeaderName,
-    );
-    const deliveries: Array<{
-      channel: NotificationChannel;
-      recipient: string;
-    }> = [];
+    const deliveries: Array<{ channel: NotificationChannel }> = [];
 
     if (settings?.emailEnabled && (preferences?.emailEnabled ?? true)) {
-      deliveries.push({ channel: 'email', recipient: recipient.email });
+      deliveries.push({ channel: 'email' });
     }
 
     if (slackEnabled) {
-      deliveries.push({ channel: 'slack', recipient: recipient.email });
+      deliveries.push({ channel: 'slack' });
     }
 
     await Promise.all(
-      deliveries.map(async ({ channel, recipient: destination }) => {
-        const message: NotificationMessage = {
-          companyId: event.companyId,
-          recipient: destination,
-          ...messageContentByChannel[channel],
-        };
-
+      deliveries.map(async ({ channel }) => {
         const attempt = await this.history.createAttempt({
           companyId: event.companyId,
           leaveRequestId: request.id,
@@ -222,23 +231,103 @@ export class NotificationOrchestrator {
           eventType: this.getEventType(status),
         });
 
-        let result: NotificationDeliveryResult;
-        try {
-          result = await this.notifications.send(channel, message);
-        } catch {
-          await this.history.markFailed(attempt.id, 'transport_error');
-          this.logDeliveryFailure(channel, event, request.id);
-          return;
-        }
-
-        if (result.success) {
-          await this.history.markSent(attempt.id);
-        } else {
-          await this.history.markFailed(attempt.id, result.code);
-          this.logDeliveryFailure(channel, event, request.id);
-        }
+        await this.processDeliveryById(attempt.id);
       }),
     );
+  }
+
+  private async processDeliveryById(id: string): Promise<void> {
+    const deliveries = await this.history.claimDue(id, 1);
+    await Promise.all(
+      deliveries.map((delivery) => this.deliverClaimed(delivery)),
+    );
+  }
+
+  private async deliverClaimed(
+    delivery: ClaimedNotificationDelivery,
+  ): Promise<void> {
+    if (!delivery.leaveRequestId || !delivery.recipientUserId) {
+      await this.history.markPermanentlyFailed(delivery, 'invalid_message');
+      return;
+    }
+
+    const event = {
+      companyId: delivery.companyId,
+      leaveRequestId: delivery.leaveRequestId,
+    };
+    const request = await this.getRequest(event);
+    if (!request) {
+      await this.history.markPermanentlyFailed(delivery, 'invalid_message');
+      this.logMissingRequest(event);
+      return;
+    }
+
+    const recipient = await this.prisma.user.findFirst({
+      where: {
+        id: delivery.recipientUserId,
+        companyId: delivery.companyId,
+        isActive: true,
+        ...(delivery.eventType === 'LEAVE_REQUEST_CREATED'
+          ? { role: Role.TEAM_LEADER }
+          : {}),
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        isActive: true,
+        notificationPreferences: {
+          select: { emailEnabled: true },
+        },
+      },
+    });
+    if (!recipient) {
+      await this.history.markPermanentlyFailed(delivery, 'invalid_message');
+      this.logMissingRecipient(event);
+      return;
+    }
+
+    const status = this.getStatus(delivery.eventType);
+    const teamLeaderName =
+      status === 'created' ? recipient.fullName : request.reviewer?.fullName;
+    if (!teamLeaderName) {
+      await this.history.markPermanentlyFailed(delivery, 'invalid_message');
+      this.logMissingDecisionMaker(event);
+      return;
+    }
+
+    const message: NotificationMessage = {
+      companyId: delivery.companyId,
+      recipient: recipient.email,
+      ...this.createMessages(request, status, teamLeaderName)[delivery.channel],
+    };
+
+    let result: NotificationDeliveryResult;
+    try {
+      result = await this.notifications.send(delivery.channel, message);
+    } catch {
+      await this.history.markFailed(delivery, 'transport_error');
+      this.logDeliveryFailure(delivery.channel, event, request.id);
+      return;
+    }
+
+    if (result.success) {
+      await this.history.markSent(delivery);
+    } else {
+      await this.history.markFailed(delivery, result.code);
+      this.logDeliveryFailure(delivery.channel, event, request.id);
+    }
+  }
+
+  private getStatus(eventType: NotificationEventType): NotificationStatus {
+    switch (eventType) {
+      case 'LEAVE_REQUEST_CREATED':
+        return 'created';
+      case 'LEAVE_REQUEST_APPROVED':
+        return 'approved';
+      case 'LEAVE_REQUEST_REJECTED':
+        return 'rejected';
+    }
   }
 
   private getEventType(status: NotificationStatus): NotificationEventType {

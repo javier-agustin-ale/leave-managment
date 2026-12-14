@@ -9,7 +9,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
-import type { NotificationHistoryService } from './notification-history.service.js';
+import type {
+  CreateNotificationAttempt,
+  NotificationHistoryService,
+} from './notification-history.service.js';
 import { NotificationsService } from './notifications.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
@@ -25,8 +28,11 @@ describe('NotificationOrchestrator', () => {
   const emailSend = vi.fn();
   const slackSend = vi.fn();
   const createAttempt = vi.fn();
+  const claimDue = vi.fn();
   const markSent = vi.fn();
   const markFailed = vi.fn();
+  const deliveriesById = new Map<string, CreateNotificationAttempt>();
+  const claimedDeliveryIds = new Set<string>();
   let orchestrator: NotificationOrchestrator;
   let warning: ReturnType<typeof vi.spyOn>;
 
@@ -53,20 +59,56 @@ describe('NotificationOrchestrator', () => {
     vi.clearAllMocks();
     warning = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     findRequest.mockResolvedValue(request);
-    findUser.mockResolvedValue({
-      id: 'leader-id',
-      email: 'leader@example.com',
-      fullName: 'Team Leader',
-      isActive: true,
-      notificationPreferences: null,
-    });
+    findUser.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === 'leader-id'
+        ? {
+            id: 'leader-id',
+            email: 'leader@example.com',
+            fullName: 'Team Leader',
+            isActive: true,
+            notificationPreferences: null,
+          }
+        : {
+            id: 'employee-id',
+            email: 'employee@example.com',
+            fullName: 'Time Off Employee',
+            isActive: true,
+            notificationPreferences: null,
+          },
+    );
     findSettings.mockResolvedValue({
       emailEnabled: true,
     });
     isSlackEnabled.mockResolvedValue(true);
     emailSend.mockResolvedValue({ success: true });
     slackSend.mockResolvedValue({ success: true });
-    createAttempt.mockResolvedValue({ id: 'delivery-attempt-id' });
+    deliveriesById.clear();
+    claimedDeliveryIds.clear();
+    createAttempt.mockImplementation(
+      async (attempt: CreateNotificationAttempt) => {
+        const key = [
+          attempt.companyId,
+          attempt.leaveRequestId,
+          attempt.recipientUserId,
+          attempt.channel,
+          attempt.eventType,
+        ].join(':');
+        const id = `delivery-${key}`;
+        deliveriesById.set(id, attempt);
+        return { id };
+      },
+    );
+    claimDue.mockImplementation(async (id?: string) => {
+      if (!id || claimedDeliveryIds.has(id)) {
+        return [];
+      }
+      const delivery = deliveriesById.get(id);
+      if (!delivery) {
+        return [];
+      }
+      claimedDeliveryIds.add(id);
+      return [{ ...delivery, id, attemptCount: 1, lockedAt: new Date() }];
+    });
     markSent.mockResolvedValue(undefined);
     markFailed.mockResolvedValue(undefined);
 
@@ -87,6 +129,7 @@ describe('NotificationOrchestrator', () => {
       new NotificationsService([emailProvider, slackProvider]),
       {
         createAttempt,
+        claimDue,
         markSent,
         markFailed,
       } as unknown as NotificationHistoryService,
@@ -181,7 +224,15 @@ describe('NotificationOrchestrator', () => {
           text: expect.stringContaining('Team Leader: Team Leader'),
         }),
       );
-      expect(findUser).not.toHaveBeenCalled();
+      expect(findUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'employee-id',
+            companyId,
+            isActive: true,
+          },
+        }),
+      );
     },
   );
 
@@ -257,7 +308,7 @@ describe('NotificationOrchestrator', () => {
     expect(warning).toHaveBeenCalled();
     expect(warning.mock.calls.flat().join(' ')).not.toContain('secret');
     expect(markFailed).toHaveBeenCalledWith(
-      'delivery-attempt-id',
+      expect.objectContaining({ id: expect.stringContaining(':email:') }),
       'transport_error',
     );
   });
@@ -278,7 +329,9 @@ describe('NotificationOrchestrator', () => {
       }),
     );
     expect(markSent).toHaveBeenCalledTimes(2);
-    expect(markSent).toHaveBeenCalledWith('delivery-attempt-id');
+    expect(markSent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: expect.stringContaining(':email:') }),
+    );
     expect(markFailed).not.toHaveBeenCalled();
   });
 
@@ -290,7 +343,7 @@ describe('NotificationOrchestrator', () => {
     );
 
     expect(markFailed).toHaveBeenCalledWith(
-      'delivery-attempt-id',
+      expect.objectContaining({ id: expect.stringContaining(':email:') }),
       'transport_error',
     );
     expect(markFailed.mock.calls.flat().join(' ')).not.toContain('secret');
@@ -319,5 +372,16 @@ describe('NotificationOrchestrator', () => {
     expect(emailSend).toHaveBeenCalled();
     expect(warning).toHaveBeenCalled();
     expect(warning.mock.calls.flat().join(' ')).not.toContain('secret');
+  });
+
+  it('does not send duplicate notifications when the same event is processed again', async () => {
+    const event = new LeaveRequestApprovedEvent(companyId, requestId);
+    await orchestrator.handleRequestApproved(event);
+    await orchestrator.handleRequestApproved(event);
+
+    expect(emailSend).toHaveBeenCalledTimes(1);
+    expect(slackSend).toHaveBeenCalledTimes(1);
+    expect(createAttempt).toHaveBeenCalledTimes(4);
+    expect(claimDue).toHaveBeenCalledTimes(4);
   });
 });
