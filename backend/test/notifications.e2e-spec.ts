@@ -10,7 +10,7 @@ import {
   SlackConnectionStatus,
   type NotificationChannel,
 } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -38,8 +38,8 @@ const ADMIN_A = '10000000-0000-4000-8000-000000000003';
 const EMPLOYEE_B = '20000000-0000-4000-8000-000000000001';
 const LEADER_B = '20000000-0000-4000-8000-000000000002';
 const ADMIN_B = '20000000-0000-4000-8000-000000000003';
-const WEBHOOK_A = 'https://example.test/slack-webhook/company-a';
-const WEBHOOK_B = 'https://example.test/slack-webhook/company-b';
+const WEBHOOK_A = 'https://hooks.slack.com/services/test/company-a/fixture';
+const WEBHOOK_B = 'https://hooks.slack.com/services/test/company-b/fixture';
 
 type TestUser = AuthenticatedUser & {
   fullName: string;
@@ -551,8 +551,8 @@ describe('Notification system (e2e)', () => {
       EMAIL_FROM_ADDRESS: process.env.EMAIL_FROM_ADDRESS,
       RESEND_DEBUG: process.env.RESEND_DEBUG,
     };
-    process.env.JWT_SECRET = 'notification-e2e-jwt-secret';
-    process.env.SLACK_WEBHOOK_ENCRYPTION_KEY = 'a'.repeat(64);
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
+    process.env.SLACK_WEBHOOK_ENCRYPTION_KEY = randomBytes(32).toString('hex');
     process.env.FRONTEND_ORIGIN = FRONTEND_ORIGIN;
     process.env.RESEND_API_KEY = '';
     process.env.EMAIL_FROM_ADDRESS = '';
