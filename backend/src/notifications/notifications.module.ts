@@ -6,6 +6,10 @@ import { NOTIFICATION_PROVIDERS } from './notifications.types.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
 import { CompanyEmailNotificationSettingsController } from './company-email-notification-settings.controller.js';
 import { CompanyEmailNotificationSettingsService } from './company-email-notification-settings.service.js';
+import { UserNotificationPreferencesController } from './user-notification-preferences.controller.js';
+import { UserNotificationPreferencesService } from './user-notification-preferences.service.js';
+import { NotificationHistoryController } from './notification-history.controller.js';
+import { NotificationHistoryService } from './notification-history.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { SlackIntegrationController } from './slack-integration.controller.js';
 import { SlackIntegrationManagementService } from './slack-integration-management.service.js';
@@ -20,11 +24,15 @@ import { SlackNotificationProvider } from './providers/slack/slack-notification.
   controllers: [
     SlackIntegrationController,
     CompanyEmailNotificationSettingsController,
+    UserNotificationPreferencesController,
+    NotificationHistoryController,
   ],
   providers: [
     NotificationsService,
     NotificationOrchestrator,
     CompanyEmailNotificationSettingsService,
+    UserNotificationPreferencesService,
+    NotificationHistoryService,
     SlackIntegrationConfigurationService,
     SlackIntegrationManagementService,
     SlackWebhookEncryptionService,

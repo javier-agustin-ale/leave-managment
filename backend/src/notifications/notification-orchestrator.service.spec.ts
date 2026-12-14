@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { NotificationProvider } from './interfaces/notification-provider.interface.js';
 import { NotificationOrchestrator } from './notification-orchestrator.service.js';
+import type { NotificationHistoryService } from './notification-history.service.js';
 import { NotificationsService } from './notifications.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
@@ -23,6 +24,9 @@ describe('NotificationOrchestrator', () => {
   const isSlackEnabled = vi.fn();
   const emailSend = vi.fn();
   const slackSend = vi.fn();
+  const createAttempt = vi.fn();
+  const markSent = vi.fn();
+  const markFailed = vi.fn();
   let orchestrator: NotificationOrchestrator;
   let warning: ReturnType<typeof vi.spyOn>;
 
@@ -62,6 +66,9 @@ describe('NotificationOrchestrator', () => {
     isSlackEnabled.mockResolvedValue(true);
     emailSend.mockResolvedValue({ success: true });
     slackSend.mockResolvedValue({ success: true });
+    createAttempt.mockResolvedValue({ id: 'delivery-attempt-id' });
+    markSent.mockResolvedValue(undefined);
+    markFailed.mockResolvedValue(undefined);
 
     const emailProvider: NotificationProvider = {
       channel: 'email',
@@ -78,6 +85,11 @@ describe('NotificationOrchestrator', () => {
         companyNotificationSettings: { findUnique: findSettings },
       } as unknown as PrismaService,
       new NotificationsService([emailProvider, slackProvider]),
+      {
+        createAttempt,
+        markSent,
+        markFailed,
+      } as unknown as NotificationHistoryService,
       {
         isEnabledForDelivery: isSlackEnabled,
       } as unknown as SlackIntegrationConfigurationService,
@@ -182,7 +194,7 @@ describe('NotificationOrchestrator', () => {
       ...request,
       user: {
         ...request.user,
-        notificationPreferences: { emailEnabled: true, slackEnabled: true },
+        notificationPreferences: { emailEnabled: true },
       },
     });
 
@@ -199,12 +211,12 @@ describe('NotificationOrchestrator', () => {
     );
   });
 
-  it('does not send through channels disabled by the recipient', async () => {
+  it('honors the recipient email preference without suppressing shared-channel Slack', async () => {
     findRequest.mockResolvedValue({
       ...request,
       user: {
         ...request.user,
-        notificationPreferences: { emailEnabled: false, slackEnabled: false },
+        notificationPreferences: { emailEnabled: false },
       },
     });
 
@@ -213,8 +225,10 @@ describe('NotificationOrchestrator', () => {
     );
 
     expect(emailSend).not.toHaveBeenCalled();
-    expect(slackSend).not.toHaveBeenCalled();
-    expect(isSlackEnabled).not.toHaveBeenCalled();
+    expect(slackSend).toHaveBeenCalledWith(
+      expect.objectContaining({ companyId }),
+    );
+    expect(isSlackEnabled).toHaveBeenCalledExactlyOnceWith(companyId);
   });
 
   it('skips delivery when a new request has no active Team Leader recipient', async () => {
@@ -242,6 +256,45 @@ describe('NotificationOrchestrator', () => {
     expect(slackSend).toHaveBeenCalled();
     expect(warning).toHaveBeenCalled();
     expect(warning.mock.calls.flat().join(' ')).not.toContain('secret');
+    expect(markFailed).toHaveBeenCalledWith(
+      'delivery-attempt-id',
+      'transport_error',
+    );
+  });
+
+  it('records each delivery and updates successful attempts to SENT', async () => {
+    await orchestrator.handleRequestApproved(
+      new LeaveRequestApprovedEvent(companyId, requestId),
+    );
+
+    expect(createAttempt).toHaveBeenCalledTimes(2);
+    expect(createAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId,
+        leaveRequestId: requestId,
+        recipientUserId: 'employee-id',
+        channel: 'email',
+        eventType: 'LEAVE_REQUEST_APPROVED',
+      }),
+    );
+    expect(markSent).toHaveBeenCalledTimes(2);
+    expect(markSent).toHaveBeenCalledWith('delivery-attempt-id');
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+
+  it('stores only an allowlisted failure code and sanitizes thrown provider errors', async () => {
+    emailSend.mockRejectedValue(new Error('api_key=secret'));
+
+    await orchestrator.handleRequestApproved(
+      new LeaveRequestApprovedEvent(companyId, requestId),
+    );
+
+    expect(markFailed).toHaveBeenCalledWith(
+      'delivery-attempt-id',
+      'transport_error',
+    );
+    expect(markFailed.mock.calls.flat().join(' ')).not.toContain('secret');
+    expect(slackSend).toHaveBeenCalled();
   });
 
   it('continues email delivery when Slack configuration cannot be decrypted', async () => {

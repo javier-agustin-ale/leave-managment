@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Role, type LeaveType } from '@prisma/client';
+import {
+  Role,
+  type LeaveType,
+  type NotificationEventType,
+} from '@prisma/client';
 import {
   LeaveRequestApprovedEvent,
   LeaveRequestCreatedEvent,
@@ -10,10 +14,12 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import { NotificationsService } from './notifications.service.js';
+import { NotificationHistoryService } from './notification-history.service.js';
 import { LeaveRequestEmailTemplates } from './templates/leave-request-email.templates.js';
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import type {
   NotificationChannel,
+  NotificationDeliveryResult,
   NotificationMessage,
 } from './notifications.types.js';
 
@@ -24,7 +30,6 @@ type RequestNotificationRecipient = {
   isActive: boolean;
   notificationPreferences: {
     emailEnabled: boolean;
-    slackEnabled: boolean;
   } | null;
 };
 
@@ -49,6 +54,7 @@ export class NotificationOrchestrator {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly history: NotificationHistoryService,
     private readonly slackIntegrations: SlackIntegrationConfigurationService,
     private readonly slackTemplates: LeaveRequestSlackTemplates,
     private readonly emailTemplates: LeaveRequestEmailTemplates,
@@ -80,7 +86,7 @@ export class NotificationOrchestrator {
         fullName: true,
         isActive: true,
         notificationPreferences: {
-          select: { emailEnabled: true, slackEnabled: true },
+          select: { emailEnabled: true },
         },
       },
     });
@@ -158,7 +164,7 @@ export class NotificationOrchestrator {
             isActive: true,
             teamLeaderId: true,
             notificationPreferences: {
-              select: { emailEnabled: true, slackEnabled: true },
+              select: { emailEnabled: true },
             },
           },
         },
@@ -179,9 +185,7 @@ export class NotificationOrchestrator {
         where: { companyId: event.companyId },
         select: { emailEnabled: true },
       }),
-      preferences?.slackEnabled === false
-        ? Promise.resolve(null)
-        : this.isSlackIntegrationEnabled(event),
+      this.isSlackIntegrationEnabled(event),
     ]);
 
     const messageContentByChannel = this.createMessages(
@@ -198,7 +202,7 @@ export class NotificationOrchestrator {
       deliveries.push({ channel: 'email', recipient: recipient.email });
     }
 
-    if (slackEnabled && (preferences?.slackEnabled ?? true)) {
+    if (slackEnabled) {
       deliveries.push({ channel: 'slack', recipient: recipient.email });
     }
 
@@ -209,16 +213,43 @@ export class NotificationOrchestrator {
           recipient: destination,
           ...messageContentByChannel[channel],
         };
+
+        const attempt = await this.history.createAttempt({
+          companyId: event.companyId,
+          leaveRequestId: request.id,
+          recipientUserId: recipient.id,
+          channel,
+          eventType: this.getEventType(status),
+        });
+
+        let result: NotificationDeliveryResult;
         try {
-          const result = await this.notifications.send(channel, message);
-          if (!result.success) {
-            this.logDeliveryFailure(channel, event, request.id);
-          }
+          result = await this.notifications.send(channel, message);
         } catch {
+          await this.history.markFailed(attempt.id, 'transport_error');
+          this.logDeliveryFailure(channel, event, request.id);
+          return;
+        }
+
+        if (result.success) {
+          await this.history.markSent(attempt.id);
+        } else {
+          await this.history.markFailed(attempt.id, result.code);
           this.logDeliveryFailure(channel, event, request.id);
         }
       }),
     );
+  }
+
+  private getEventType(status: NotificationStatus): NotificationEventType {
+    switch (status) {
+      case 'created':
+        return 'LEAVE_REQUEST_CREATED';
+      case 'approved':
+        return 'LEAVE_REQUEST_APPROVED';
+      case 'rejected':
+        return 'LEAVE_REQUEST_REJECTED';
+    }
   }
 
   private createMessages(
