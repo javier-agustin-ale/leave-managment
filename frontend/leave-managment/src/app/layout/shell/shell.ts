@@ -9,7 +9,8 @@ type NavigationIcon =
   | 'approvals'
   | 'availability'
   | 'users'
-  | 'integrations';
+  | 'integrations'
+  | 'settings';
 
 interface NavigationItem {
   label: string;
@@ -47,6 +48,11 @@ export class Shell {
   protected readonly navigationItems = computed<NavigationItem[]>(() => {
     const role = this.authService.userRole();
     const items: NavigationItem[] = [
+      {
+        label: 'Notification Preferences',
+        route: '/settings/notifications',
+        icon: 'settings',
+      },
       {
         label: 'My Space',
         route: '/my-space',

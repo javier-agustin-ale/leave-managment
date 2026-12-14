@@ -1,0 +1,88 @@
+<section class="mx-auto max-w-3xl space-y-6">
+  <header>
+    <p class="text-sm font-semibold text-indigo-600">Your account</p>
+    <h1 class="mt-1 text-3xl font-bold tracking-tight text-slate-950">Notification preferences</h1>
+    <p class="mt-2 text-sm leading-6 text-slate-600">
+      Choose how you receive leave request updates. Company administrators control which
+      notification integrations are available.
+    </p>
+  </header>
+
+  @if (error(); as message) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+      role="alert"
+    >
+      <p>{{ message }}</p>
+      @if (!isSaving()) {
+        <button
+          type="button"
+          class="font-semibold underline underline-offset-2"
+          (click)="loadPreferences()"
+        >
+          Try again
+        </button>
+      }
+    </div>
+  }
+
+  @if (success(); as message) {
+    <p
+      class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+      role="status"
+    >
+      {{ message }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <div
+      class="h-36 animate-pulse rounded-2xl border border-slate-200 bg-white"
+      aria-label="Loading notification preferences"
+    ></div>
+  } @else if (preferences(); as currentPreferences) {
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div class="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold text-slate-900">Email notifications</h2>
+          <p class="text-sm leading-6 text-slate-600">
+            Receive leave request updates at your account email address.
+          </p>
+          @if (!currentPreferences.emailAvailable) {
+            <p class="text-sm text-amber-700">
+              Email notifications are currently disabled by your company administrator. Your
+              preference will apply if they enable this channel.
+            </p>
+          }
+        </div>
+        <label
+          class="inline-flex min-h-11 shrink-0 items-center gap-3 text-sm font-medium text-slate-700"
+        >
+          <input
+            #emailToggle
+            type="checkbox"
+            class="size-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            [checked]="currentPreferences.emailEnabled"
+            [disabled]="isSaving() || !currentPreferences.emailAvailable"
+            aria-label="Enable email notifications"
+            (change)="saveEmailPreference(emailToggle.checked)"
+          />
+          <span>
+            {{ currentPreferences.emailEnabled ? 'Enabled' : 'Disabled' }}
+            @if (isSaving()) {
+              <span class="font-normal text-slate-500"> · Saving</span>
+            }
+          </span>
+        </label>
+      </div>
+    </article>
+
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 class="text-base font-semibold text-slate-900">Slack notifications</h2>
+      <p class="mt-1 text-sm leading-6 text-slate-600">
+        Slack notifications go to your company’s shared channel and are managed by your
+        administrator. Individual Slack preferences are not available.
+      </p>
+    </article>
+  }
+</section>

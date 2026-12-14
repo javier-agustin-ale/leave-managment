@@ -17,6 +17,17 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'my-space' },
       {
+        path: 'settings/notifications',
+        title: 'Notification Preferences',
+        data: {
+          description: 'Choose how you receive your leave request updates.',
+        },
+        loadComponent: () =>
+          import('./features/settings/notification-preferences').then(
+            (module) => module.NotificationPreferences,
+          ),
+      },
+      {
         path: 'my-space',
         canActivate: [roleGuard(['EMPLOYEE', 'TEAM_LEADER'])],
         title: 'My Space',

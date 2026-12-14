@@ -44,6 +44,7 @@ describe('Shell', () => {
     const element = fixture.nativeElement as HTMLElement;
     const navigation = element.querySelector('nav')?.textContent ?? '';
 
+    expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('My Space');
     expect(navigation).not.toContain('Team Approvals');
     expect(navigation).not.toContain('Company Availability');
@@ -63,6 +64,7 @@ describe('Shell', () => {
 
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
     expect(navigation).toContain('My Space');
+    expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('Team Approvals');
     expect(
       fixture.nativeElement.querySelector('[aria-label="1 pending team requests"]')?.textContent,
@@ -84,6 +86,7 @@ describe('Shell', () => {
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
     expect(navigation).not.toContain('My Space');
     expect(navigation).not.toContain('Team Approvals');
+    expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('Leader Approvals');
     expect(navigation).toContain('Company Availability');
     expect(navigation).toContain('Manage Users');
