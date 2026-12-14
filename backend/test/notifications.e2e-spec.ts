@@ -38,10 +38,8 @@ const ADMIN_A = '10000000-0000-4000-8000-000000000003';
 const EMPLOYEE_B = '20000000-0000-4000-8000-000000000001';
 const LEADER_B = '20000000-0000-4000-8000-000000000002';
 const ADMIN_B = '20000000-0000-4000-8000-000000000003';
-const WEBHOOK_A =
-  'https://hooks.slack.com/services/T00000000/B00000000/AAAAAAAAAAAAAAAAAAAAAAAA';
-const WEBHOOK_B =
-  'https://hooks.slack.com/services/T00000000/B00000000/BBBBBBBBBBBBBBBBBBBBBBBB';
+const WEBHOOK_A = 'https://example.test/slack-webhook/company-a';
+const WEBHOOK_B = 'https://example.test/slack-webhook/company-b';
 
 type TestUser = AuthenticatedUser & {
   fullName: string;
