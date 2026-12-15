@@ -94,6 +94,7 @@ describe('AdminAnalytics', () => {
 
     const year = new Date().getUTCFullYear();
     expect(fixture.nativeElement.textContent).toContain('Loading monthly trends');
+    expect(fixture.nativeElement.textContent).toContain('Loading categories');
     const request = httpTestingController.expectOne(`${endpoint}?year=${year}`);
     expect(request.request.method).toBe('GET');
     request.flush(makeAnalytics(year));
@@ -143,6 +144,44 @@ describe('AdminAnalytics', () => {
     );
   });
 
+  it('sorts category bars, preserves zero categories, and reuses category colors', () => {
+    const fixture = TestBed.createComponent(AdminAnalytics);
+    fixture.detectChanges();
+
+    const year = new Date().getUTCFullYear();
+    const report = makeAnalytics(year);
+    report.kpis.totalApprovedAbsenceDays = 22.5;
+    report.absenceByCategory = report.absenceByCategory.map((category) => {
+      if (category.leaveType === 'SICK') {
+        return { ...category, employeeDays: 15, percentageOfTotal: 66.7 };
+      }
+      if (category.leaveType === 'VACATION') {
+        return { ...category, employeeDays: 7.5, percentageOfTotal: 33.3 };
+      }
+      return category;
+    });
+
+    httpTestingController.expectOne(`${endpoint}?year=${year}`).flush(report);
+    fixture.detectChanges();
+
+    const chartDirectives = fixture.debugElement.queryAll(By.directive(BaseChartDirective));
+    const monthlyChart = chartDirectives[0].injector.get(BaseChartDirective);
+    const categoryChart = chartDirectives[1].injector.get(BaseChartDirective);
+    expect(categoryChart.data?.labels?.[0]).toBe('Sick');
+    expect(categoryChart.data?.labels?.[1]).toBe('Vacation');
+    expect(categoryChart.data?.labels).toContainEqual(['Educational', 'Leave']);
+    expect(categoryChart.data?.datasets[0].data).toEqual([15, 7.5, 0, 0, 0, 0]);
+
+    const sickMonthlyDataset = monthlyChart.data?.datasets.find(
+      (dataset) => dataset.label === 'Sick',
+    );
+    const categoryColors = categoryChart.data?.datasets[0].backgroundColor;
+    expect(Array.isArray(categoryColors)).toBe(true);
+    if (Array.isArray(categoryColors)) {
+      expect(categoryColors[0]).toBe(sickMonthlyDataset?.borderColor);
+    }
+  });
+
   it('shows an empty state when the reporting year has no approved absences', () => {
     const fixture = TestBed.createComponent(AdminAnalytics);
     fixture.detectChanges();
@@ -168,6 +207,32 @@ describe('AdminAnalytics', () => {
       `No approved absences for ${year}. Monthly totals are zero.`,
     );
     expect(monthlySection?.querySelector('canvas')).toBeNull();
+    const categoryChart = fixture.debugElement
+      .queryAll(By.directive(BaseChartDirective))[0]
+      .injector.get(BaseChartDirective);
+    expect(categoryChart.data?.datasets[0].data).toEqual(
+      Array(makeAnalytics(year).categories.length).fill(0),
+    );
+    expect(fixture.nativeElement.textContent).toContain(
+      'returned categories are shown with zero days',
+    );
+  });
+
+  it('shows an empty state when the API returns no absence categories', () => {
+    const fixture = TestBed.createComponent(AdminAnalytics);
+    fixture.detectChanges();
+
+    const year = new Date().getUTCFullYear();
+    const report = makeAnalytics(year);
+    report.absenceByCategory = [];
+    httpTestingController.expectOne(`${endpoint}?year=${year}`).flush(report);
+    fixture.detectChanges();
+
+    const categorySection = (fixture.nativeElement as HTMLElement)
+      .querySelector('#category-absence-title')
+      ?.closest('section');
+    expect(categorySection?.textContent).toContain(`No category data is available for ${year}.`);
+    expect(categorySection?.querySelector('canvas')).toBeNull();
   });
 
   it('shows a retryable error state for a failed monthly analytics request', () => {
@@ -191,6 +256,12 @@ describe('AdminAnalytics', () => {
       'Analytics temporarily unavailable',
     );
     expect(monthlySection?.querySelector('button')?.textContent).toContain('Try again');
+    const categorySection = (fixture.nativeElement as HTMLElement)
+      .querySelector('#category-absence-title')
+      ?.closest('section');
+    expect(categorySection?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Analytics temporarily unavailable',
+    );
   });
 
   it('reloads analytics from the year arrow controls', () => {

@@ -289,7 +289,7 @@
   <div class="grid gap-4 lg:grid-cols-2">
     <section
       aria-labelledby="category-absence-title"
-      class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+      class="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
     >
       <div class="flex items-start justify-between gap-3">
         <div>
@@ -299,27 +299,57 @@
           <p class="mt-1 text-xs text-slate-600">Yearly employee-days and share by category.</p>
         </div>
       </div>
-      <div class="mt-3 h-56" role="img" aria-label="Horizontal bar chart of absence by category">
-        @if (analytics()) {
-          <canvas
-            baseChart
-            [type]="'bar'"
-            [data]="categoryBarData()"
-            [options]="categoryBarOptions"
-          ></canvas>
-        } @else if (isLoading()) {
+      <div class="mt-3 min-w-0" [style.height.px]="categoryChartHeight()">
+        @if (isLoading()) {
           <div
             class="grid h-full place-items-center rounded-xl bg-slate-50 text-sm text-slate-500"
             role="status"
           >
             Loading categories…
           </div>
+        } @else if (loadError(); as message) {
+          <div
+            class="flex h-full flex-wrap items-center justify-center gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-800"
+            role="alert"
+          >
+            <span>{{ message }}</span>
+            <button
+              type="button"
+              class="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              (click)="retry()"
+            >
+              Try again
+            </button>
+          </div>
+        } @else if (analytics(); as report) {
+          @if (report.absenceByCategory.length === 0) {
+            <div
+              class="grid h-full place-items-center rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500"
+              role="status"
+            >
+              No category data is available for {{ report.year }}.
+            </div>
+          } @else {
+            <canvas
+              baseChart
+              [type]="'bar'"
+              [data]="categoryBarData()"
+              [options]="categoryBarOptions"
+              role="img"
+              aria-label="Horizontal bar chart of approved employee-days by category, sorted highest to lowest"
+            ></canvas>
+          }
         }
       </div>
       @if (analytics(); as report) {
         <p class="mt-2 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-700">
           Total: {{ report.kpis.totalApprovedAbsenceDays | number: '1.0-1' }} employee-days
         </p>
+        @if (report.kpis.totalApprovedAbsenceDays === 0 && report.absenceByCategory.length > 0) {
+          <p class="mt-2 text-xs text-slate-500">
+            No approved absences recorded; returned categories are shown with zero days.
+          </p>
+        }
       }
     </section>
 

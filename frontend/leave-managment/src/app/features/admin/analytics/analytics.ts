@@ -46,6 +46,37 @@ const CATEGORY_COLORS = [
   { border: '#f472b6', fill: 'rgba(244, 114, 182, 0.72)' },
 ];
 
+function wrapCategoryLabel(label: string, maxLength = 14): string | string[] {
+  const lines: string[] = [];
+  let currentLine = '';
+
+  for (const word of label.split(' ')) {
+    if (word.length > maxLength) {
+      if (currentLine) {
+        lines.push(currentLine);
+        currentLine = '';
+      }
+      for (let index = 0; index < word.length; index += maxLength) {
+        lines.push(word.slice(index, index + maxLength));
+      }
+      continue;
+    }
+
+    if (currentLine && currentLine.length + word.length + 1 > maxLength) {
+      lines.push(currentLine);
+      currentLine = word;
+    } else {
+      currentLine = currentLine ? `${currentLine} ${word}` : word;
+    }
+  }
+
+  if (currentLine) {
+    lines.push(currentLine);
+  }
+
+  return lines.length > 1 ? lines : label;
+}
+
 @Component({
   selector: 'app-admin-analytics',
   imports: [BaseChartDirective, DecimalPipe],
@@ -165,18 +196,41 @@ export class AdminAnalytics {
       },
     },
   };
+  protected readonly sortedCategoryTotals = computed(() => {
+    const report = this.analytics();
+    if (!report) {
+      return [];
+    }
+
+    const categoryOrder = new Map(report.categories.map((category, index) => [category, index]));
+    return [...report.absenceByCategory].sort(
+      (left, right) =>
+        right.employeeDays - left.employeeDays ||
+        (categoryOrder.get(left.leaveType) ?? 0) - (categoryOrder.get(right.leaveType) ?? 0),
+    );
+  });
+  protected readonly categoryChartHeight = computed(() => {
+    const categories = this.sortedCategoryTotals();
+    const requiredHeight = categories.reduce((height, category) => {
+      const axisLabel = wrapCategoryLabel(this.leaveTypeLabel(category.leaveType));
+      const lineCount = Array.isArray(axisLabel) ? axisLabel.length : 1;
+      return height + Math.max(32, lineCount * 16 + 12);
+    }, 40);
+    return Math.max(224, requiredHeight);
+  });
   protected readonly categoryBarData = computed<ChartData<'bar'>>(() => {
     const report = this.analytics();
-    const totals = report?.absenceByCategory ?? [];
+    const totals = this.sortedCategoryTotals();
     return {
-      labels: totals.map((item) => this.leaveTypeLabel(item.leaveType)),
+      labels: totals.map((item) => wrapCategoryLabel(this.leaveTypeLabel(item.leaveType))),
       datasets: [
         {
-          label: 'Employee-days',
+          label: 'Approved employee-days',
           data: totals.map((item) => item.employeeDays),
-          backgroundColor: totals.map(
-            (_, index) => CATEGORY_COLORS[index % CATEGORY_COLORS.length].border,
-          ),
+          backgroundColor: totals.map((item) => {
+            const categoryIndex = report?.categories.indexOf(item.leaveType) ?? 0;
+            return CATEGORY_COLORS[categoryIndex % CATEGORY_COLORS.length].border;
+          }),
           borderRadius: 5,
           maxBarThickness: 18,
         },
@@ -191,10 +245,14 @@ export class AdminAnalytics {
       legend: { display: false },
       tooltip: {
         callbacks: {
+          title: (items) => {
+            const category = this.sortedCategoryTotals()[items[0]?.dataIndex ?? -1];
+            return category ? this.leaveTypeLabel(category.leaveType) : '';
+          },
           label: (context) => {
-            const category = this.analytics()?.absenceByCategory[context.dataIndex];
+            const category = this.sortedCategoryTotals()[context.dataIndex];
             const percentage = category?.percentageOfTotal ?? 0;
-            return `${(context.parsed.x ?? 0).toFixed(1)} employee-days (${percentage.toFixed(0)}%)`;
+            return `${(context.parsed.x ?? 0).toFixed(1)} employee-days (${percentage.toFixed(1)}%)`;
           },
         },
       },
@@ -203,9 +261,13 @@ export class AdminAnalytics {
       x: {
         beginAtZero: true,
         ticks: { precision: 0 },
+        title: { display: true, text: 'Approved employee-days' },
         grid: { color: '#e2e8f0' },
       },
-      y: { grid: { display: false } },
+      y: {
+        grid: { display: false },
+        ticks: { autoSkip: false, padding: 8, font: { size: 11 } },
+      },
     },
   };
   protected readonly yearComparisonData = computed<ChartData<'bar'>>(() => {
