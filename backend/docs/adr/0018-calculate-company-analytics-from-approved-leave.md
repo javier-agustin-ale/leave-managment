@@ -1,7 +1,7 @@
 # 0018. Calculate Company Analytics from Approved Leave
 
 - **Date:** 2026-12-15
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0019
 - **Scope:** Backend
 
 ## Context

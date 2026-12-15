@@ -11,6 +11,7 @@
     "deploy": "nest deploy",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:backfill-analytics-daily-usage": "npm run build && node --env-file-if-exists=.env dist/analytics/backfill-analytics-daily-usage.js",
     "db:seed": "prisma db seed",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",

@@ -7,7 +7,6 @@ import { ROLES_KEY } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
-import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AnalyticsController } from './analytics.controller.js';
 import { AnalyticsService } from './analytics.service.js';
@@ -51,10 +50,9 @@ describe('AnalyticsController authorization', () => {
   });
 
   it('passes only the authenticated company ID to the analytics service', async () => {
-    const analyticsService = new AnalyticsService(
-      { leaveRequest: { findMany: vi.fn() } } as unknown as PrismaService,
-      { getPublicHolidays: vi.fn() } as unknown as HolidaysService,
-    );
+    const analyticsService = new AnalyticsService({
+      leaveRequestDailyUsage: { findMany: vi.fn() },
+    } as unknown as PrismaService);
     const getCompanyAnalytics = vi
       .spyOn(analyticsService, 'getCompanyAnalytics')
       .mockResolvedValue({} as CompanyAnalyticsResponse);

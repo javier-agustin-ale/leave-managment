@@ -36,13 +36,13 @@ up securely, as saved webhook URLs cannot be decrypted without it.
 The `/users` endpoints require a Bearer access token and the
 `ADMINISTRATOR` role. User responses never include password hashes.
 
-| Method | Endpoint | Description |
-| ------ | -------- | ----------- |
-| `POST` | `/users` | Create a user. Requires `email`, `password`, `fullName`, and `role`; `annualVacationAllowance` defaults to `20`, and an optional `teamLeaderId` must refer to an active user. |
-| `GET` | `/users` | List users, including basic team leader information. |
-| `PATCH` | `/users/:id` | Update `fullName`, `role`, `annualVacationAllowance`, `teamLeaderId`, or `isActive`. Set `teamLeaderId` to `null` to remove the assignment. |
-| `DELETE` | `/users/:id` | Deactivate a user without deleting their account or leave history. |
-| `GET` | `/users/availability` | Return active users and approved leave overlapping the requested date range, with a computed presence status. |
+| Method   | Endpoint              | Description                                                                                                                                                                   |
+| -------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/users`              | Create a user. Requires `email`, `password`, `fullName`, and `role`; `annualVacationAllowance` defaults to `20`, and an optional `teamLeaderId` must refer to an active user. |
+| `GET`    | `/users`              | List users, including basic team leader information.                                                                                                                          |
+| `PATCH`  | `/users/:id`          | Update `fullName`, `role`, `annualVacationAllowance`, `teamLeaderId`, or `isActive`. Set `teamLeaderId` to `null` to remove the assignment.                                   |
+| `DELETE` | `/users/:id`          | Deactivate a user without deleting their account or leave history.                                                                                                            |
+| `GET`    | `/users/availability` | Return active users and approved leave overlapping the requested date range, with a computed presence status.                                                                 |
 
 Availability accepts optional `startDate` and `endDate` date strings, `status`
 (`PRESENT` or `ABSENT`), and `teamLeaderId`. Omitted dates default to today;
@@ -61,11 +61,27 @@ for every leave type.
 
 For the current year, selected-year totals end on the current UTC date. The
 year-comparison chart uses the equivalent period in the previous year, while
-the previous-year KPI is a full-calendar-year total. Monthly employee-days are
-recalculated from request dates using the current company holiday settings,
-weekend rules, and stored half-day flags; historical holiday settings are not
-snapshotted, so recalculated historical totals can differ from original
-request-level `workingDays`.
+the previous-year KPI is a full-calendar-year total. Analytics aggregates
+persisted daily employee-day allocations, so report requests do not call the
+holiday provider. New leave requests still use the current company holiday
+settings, weekend rules, and half-day flags to calculate and persist those
+allocations.
+
+After applying the daily-usage migration, backfill existing leave requests:
+
+```bash
+npx prisma migrate deploy
+npm run db:generate
+npm run db:backfill-analytics-daily-usage
+```
+
+The backfill is idempotent, includes pending requests for future approvals, and
+uses the company's current holiday settings. Historical holiday settings were
+not snapshotted, so backfilled values may differ from the original
+request-level `workingDays`. The backfill requires holiday data for the
+requests' years; it reports failures rather than storing guessed allocations.
+For years before the v4 holiday endpoint's supported range, the holiday service
+normalizes the historical v3 response into the same internal format.
 
 ## Seed accounts
 

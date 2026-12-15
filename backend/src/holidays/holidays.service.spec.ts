@@ -78,6 +78,62 @@ describe('HolidaysService', () => {
     );
   });
 
+  it('uses the legacy holiday endpoint and normalizes historical holiday data', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            date: '2024-01-01',
+            localName: 'Neujahr',
+            name: "New Year's Day",
+            countryCode: 'DE',
+            global: true,
+            counties: null,
+            types: ['Public'],
+          },
+          {
+            date: '2024-01-06',
+            localName: 'Heilige Drei Könige',
+            name: 'Epiphany',
+            countryCode: 'DE',
+            global: false,
+            counties: ['DE-BW', 'DE-BY'],
+            types: ['Public'],
+          },
+          {
+            date: '2024-03-08',
+            localName: 'Internationaler Frauentag',
+            name: "Women's Day",
+            countryCode: 'DE',
+            global: false,
+            counties: ['DE-BE'],
+            types: ['Public'],
+          },
+        ]),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      service.getPublicHolidays('company-id', 2024, 'DE', 'DE-BY'),
+    ).resolves.toEqual([
+      {
+        date: '2024-01-01',
+        localName: 'Neujahr',
+        name: "New Year's Day",
+      },
+      {
+        date: '2024-01-06',
+        localName: 'Heilige Drei Könige',
+        name: 'Epiphany',
+      },
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://date.nager.at/api/v3/PublicHolidays/2024/DE',
+    );
+  });
+
   it('creates settings for the current company when they are missing', async () => {
     const settings = {
       id: 'company-id',

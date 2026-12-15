@@ -11,7 +11,10 @@ import {
   RequestableLeaveType,
 } from './dto/create-leave-request.dto.js';
 import { ReviewLeaveRequestDto } from './dto/review-leave-request.dto.js';
-import { calculateWorkingDays } from './utils/working-days.util.js';
+import {
+  calculateDailyWorkingDays,
+  type DailyWorkingDayUsage,
+} from './utils/working-days.util.js';
 import {
   LeaveRequestApprovedEvent,
   LeaveRequestCreatedEvent,
@@ -118,38 +121,17 @@ function hasOverlappingLeaveTime(
 }
 
 function calculateAnnualUsage(
-  startDate: Date,
-  endDate: Date,
-  holidayDates: Set<string>,
-  partialDays: { startAfternoon: boolean; endMorning: boolean },
+  dailyUsages: DailyWorkingDayUsage[],
 ): Array<{ year: number; workingDays: number }> {
-  const usage: Array<{ year: number; workingDays: number }> = [];
-  for (
-    let year = startDate.getUTCFullYear();
-    year <= endDate.getUTCFullYear();
-    year += 1
-  ) {
-    const yearStart = new Date(Date.UTC(year, 0, 1));
-    const yearEnd = new Date(Date.UTC(year, 11, 31));
-    const segmentStart = startDate > yearStart ? startDate : yearStart;
-    const segmentEnd = endDate < yearEnd ? endDate : yearEnd;
-    const workingDays = calculateWorkingDays(
-      segmentStart,
-      segmentEnd,
-      holidayDates,
-      {
-        startAfternoon:
-          segmentStart.getTime() === startDate.getTime() &&
-          partialDays.startAfternoon,
-        endMorning:
-          segmentEnd.getTime() === endDate.getTime() && partialDays.endMorning,
-      },
-    );
-    if (workingDays > 0) {
-      usage.push({ year, workingDays });
-    }
+  const usageByYear = new Map<number, number>();
+  for (const usage of dailyUsages) {
+    const year = Number(usage.date.slice(0, 4));
+    usageByYear.set(year, (usageByYear.get(year) ?? 0) + usage.workingDays);
   }
-  return usage;
+
+  return [...usageByYear]
+    .sort(([left], [right]) => left - right)
+    .map(([year, workingDays]) => ({ year, workingDays }));
 }
 
 @Injectable()
@@ -282,13 +264,14 @@ export class LeaveRequestsService {
       }
     }
 
-    const annualUsages = calculateAnnualUsage(
+    const dailyUsages = calculateDailyWorkingDays(
       startDate,
       endDate,
       holidayDates,
       { startAfternoon, endMorning },
     );
-    const workingDays = annualUsages.reduce(
+    const annualUsages = calculateAnnualUsage(dailyUsages);
+    const workingDays = dailyUsages.reduce(
       (total, usage) => total + usage.workingDays,
       0,
     );
@@ -365,6 +348,12 @@ export class LeaveRequestsService {
         startAfternoon,
         endMorning,
         workingDays,
+        dailyUsages: {
+          create: dailyUsages.map((usage) => ({
+            date: new Date(`${usage.date}T00:00:00.000Z`),
+            workingDays: usage.workingDays,
+          })),
+        },
         ...(this.isAnnualEntitlementType(dto.type)
           ? { annualUsages: { create: annualUsages } }
           : {}),

@@ -1,24 +1,19 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
-import { HolidaysService } from '../holidays/holidays.service.js';
-import type { PublicHoliday } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { calculateWorkingDays } from '../leave-requests/utils/working-days.util.js';
 import type {
   CompanyAnalyticsResponse,
   MonthlyAbsenceTrend,
 } from './interfaces/company-analytics-response.interface.js';
 
-const leaveRequestSelect = {
-  type: true,
-  startDate: true,
-  endDate: true,
-  startAfternoon: true,
-  endMorning: true,
-} satisfies Prisma.LeaveRequestSelect;
+const dailyUsageSelect = {
+  date: true,
+  workingDays: true,
+  leaveRequest: { select: { type: true } },
+} satisfies Prisma.LeaveRequestDailyUsageSelect;
 
-type AnalyticsLeaveRequest = Prisma.LeaveRequestGetPayload<{
-  select: typeof leaveRequestSelect;
+type AnalyticsDailyUsage = Prisma.LeaveRequestDailyUsageGetPayload<{
+  select: typeof dailyUsageSelect;
 }>;
 
 function utcDate(year: number, monthIndex: number, day: number): Date {
@@ -32,28 +27,12 @@ function dateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function dateKeyToUtcDate(value: string): Date {
-  return new Date(`${value}T00:00:00.000Z`);
-}
-
 function monthStartKey(year: number, month: number): string {
   return dateKey(utcDate(year, month - 1, 1));
 }
 
 function monthEndKey(year: number, month: number): string {
   return dateKey(utcDate(year, month, 0));
-}
-
-function dateOnly(date: Date): string {
-  return dateKey(date);
-}
-
-function maxDate(left: string, right: string): string {
-  return left > right ? left : right;
-}
-
-function minDate(left: string, right: string): string {
-  return left < right ? left : right;
 }
 
 function emptyCategoryTotals(): Record<LeaveType, number> {
@@ -69,16 +48,9 @@ function emptyMonths(): MonthlyAbsenceTrend[] {
   }));
 }
 
-function holidayDateSet(holidays: PublicHoliday[]): Set<string> {
-  return new Set(holidays.map((holiday) => holiday.date));
-}
-
 @Injectable()
 export class AnalyticsService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly holidaysService: HolidaysService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getCompanyAnalytics(
     companyId: string,
@@ -106,38 +78,32 @@ export class AnalyticsService {
       ? this.equivalentPreviousYearDate(reportingEndDate, previousYear)
       : previousYearEndDate;
 
-    const requests = await this.findApprovedRequests(companyId, [
+    const dailyUsages = await this.findApprovedDailyUsages(companyId, [
       { startDate: previousStartDate, endDate: previousYearEndDate },
       { startDate: selectedStartDate, endDate: reportingEndDate },
     ]);
 
-    const [selectedHolidays, previousHolidays] = await Promise.all([
-      this.holidaysService.getPublicHolidays(companyId, year),
-      this.holidaysService.getPublicHolidays(companyId, previousYear),
-    ]);
-    const selectedHolidayDates = holidayDateSet(selectedHolidays);
-    const previousHolidayDates = holidayDateSet(previousHolidays);
+    const selectedMonths = emptyMonths();
+    const previousYearMonths = emptyMonths();
+    const previousComparisonMonths = emptyMonths();
+    for (const usage of dailyUsages) {
+      const usageDate = dateKey(usage.date);
+      const usageYear = Number(usageDate.slice(0, 4));
+      const month = Number(usageDate.slice(5, 7)) - 1;
+      const leaveType = usage.leaveRequest.type;
 
-    const selectedMonths = this.allocateMonthlyDays(
-      requests,
-      year,
-      reportingEndDate,
-      selectedHolidayDates,
-    );
-    const previousYearMonths = this.allocateMonthlyDays(
-      requests,
-      previousYear,
-      previousYearEndDate,
-      previousHolidayDates,
-    );
-    const previousComparisonMonths = isPartialYear
-      ? this.allocateMonthlyDays(
-          requests,
-          previousYear,
-          comparisonPreviousEndDate,
-          previousHolidayDates,
-        )
-      : previousYearMonths;
+      if (usageYear === year) {
+        selectedMonths[month].employeeDaysByLeaveType[leaveType] +=
+          usage.workingDays;
+      } else if (usageYear === previousYear) {
+        previousYearMonths[month].employeeDaysByLeaveType[leaveType] +=
+          usage.workingDays;
+        if (usageDate <= comparisonPreviousEndDate) {
+          previousComparisonMonths[month].employeeDaysByLeaveType[leaveType] +=
+            usage.workingDays;
+        }
+      }
+    }
 
     const categories = Object.values(LeaveType);
     const selectedCategoryTotals = emptyCategoryTotals();
@@ -228,77 +194,26 @@ export class AnalyticsService {
     };
   }
 
-  private async findApprovedRequests(
+  private async findApprovedDailyUsages(
     companyId: string,
     windows: Array<{ startDate: string; endDate: string }>,
-  ): Promise<AnalyticsLeaveRequest[]> {
+  ): Promise<AnalyticsDailyUsage[]> {
     const where = {
-      companyId,
-      status: LeaveStatus.APPROVED,
+      leaveRequest: {
+        is: { companyId, status: LeaveStatus.APPROVED },
+      },
       OR: windows.map((window) => ({
-        startDate: {
-          lte: new Date(`${window.endDate}T23:59:59.999Z`),
-        },
-        endDate: {
-          gte: dateKeyToUtcDate(window.startDate),
+        date: {
+          gte: new Date(`${window.startDate}T00:00:00.000Z`),
+          lte: new Date(`${window.endDate}T00:00:00.000Z`),
         },
       })),
-    } satisfies Prisma.LeaveRequestWhereInput;
+    } satisfies Prisma.LeaveRequestDailyUsageWhereInput;
 
-    return this.prisma.leaveRequest.findMany({
+    return this.prisma.leaveRequestDailyUsage.findMany({
       where,
-      select: leaveRequestSelect,
+      select: dailyUsageSelect,
     });
-  }
-
-  private allocateMonthlyDays(
-    requests: AnalyticsLeaveRequest[],
-    year: number,
-    periodEndDate: string,
-    holidays: Set<string>,
-  ): MonthlyAbsenceTrend[] {
-    const months = emptyMonths();
-    const yearStartDate = monthStartKey(year, 1);
-
-    for (const request of requests) {
-      const requestStartDate = dateOnly(request.startDate);
-      const requestEndDate = dateOnly(request.endDate);
-      if (requestEndDate < yearStartDate || requestStartDate > periodEndDate) {
-        continue;
-      }
-
-      for (const month of months) {
-        const monthStartDate = monthStartKey(year, month.month);
-        if (monthStartDate > periodEndDate) {
-          break;
-        }
-
-        const monthEndDate = minDate(
-          monthEndKey(year, month.month),
-          periodEndDate,
-        );
-        const allocationStartDate = maxDate(requestStartDate, monthStartDate);
-        const allocationEndDate = minDate(requestEndDate, monthEndDate);
-        if (allocationStartDate > allocationEndDate) {
-          continue;
-        }
-
-        month.employeeDaysByLeaveType[request.type] += calculateWorkingDays(
-          dateKeyToUtcDate(allocationStartDate),
-          dateKeyToUtcDate(allocationEndDate),
-          holidays,
-          {
-            startAfternoon:
-              request.startAfternoon &&
-              allocationStartDate === requestStartDate,
-            endMorning:
-              request.endMorning && allocationEndDate === requestEndDate,
-          },
-        );
-      }
-    }
-
-    return months;
   }
 
   private equivalentPreviousYearDate(

@@ -32,12 +32,24 @@ interface NagerHoliday {
   holidayTypes: string[];
 }
 
+interface LegacyNagerHoliday {
+  date: string;
+  name: string;
+  localName: string;
+  countryCode: string;
+  global: boolean;
+  counties: string[] | null;
+  types: string[];
+}
+
 interface NagerCountry {
   countryCode: string;
   name: string;
 }
 
 const API_BASE_URL = 'https://nagerholidays.com/api/v4';
+const LEGACY_API_BASE_URL = 'https://date.nager.at/api/v3';
+const V4_FIRST_SUPPORTED_HOLIDAY_YEAR = 2025;
 const GERMAN_STATES: AvailableRegion[] = [
   { regionCode: 'DE-BW', name: 'Baden-Württemberg' },
   { regionCode: 'DE-BY', name: 'Bavaria' },
@@ -214,6 +226,32 @@ export class HolidaysService {
       return cachedHolidays;
     }
 
+    if (year < V4_FIRST_SUPPORTED_HOLIDAY_YEAR) {
+      const data = await this.fetchJson(
+        `${LEGACY_API_BASE_URL}/PublicHolidays/${year}/${encodeURIComponent(countryCode)}`,
+      );
+      if (
+        !Array.isArray(data) ||
+        !data.every((holiday) => this.isLegacyNagerHoliday(holiday))
+      ) {
+        throw new BadGatewayException(
+          'Nager.Date returned invalid historical holiday data',
+        );
+      }
+
+      const holidays = (data as LegacyNagerHoliday[]).map((holiday) => ({
+        date: holiday.date,
+        name: holiday.name,
+        localName: holiday.localName,
+        countryCode: holiday.countryCode,
+        nationalHoliday: holiday.global,
+        subdivisionCodes: holiday.counties,
+        holidayTypes: holiday.types,
+      }));
+      this.nagerHolidaysCache.set(cacheKey, holidays);
+      return holidays;
+    }
+
     const data = await this.fetchJson(
       `${API_BASE_URL}/Holidays/${encodeURIComponent(countryCode)}/${year}`,
     );
@@ -267,6 +305,22 @@ export class HolidaysService {
         value.subdivisionCodes === null ||
         (Array.isArray(value.subdivisionCodes) &&
           value.subdivisionCodes.every((code) => typeof code === 'string')))
+    );
+  }
+
+  private isLegacyNagerHoliday(value: unknown): value is LegacyNagerHoliday {
+    return (
+      this.isRecord(value) &&
+      typeof value.date === 'string' &&
+      typeof value.name === 'string' &&
+      typeof value.localName === 'string' &&
+      typeof value.countryCode === 'string' &&
+      typeof value.global === 'boolean' &&
+      (value.counties === null ||
+        (Array.isArray(value.counties) &&
+          value.counties.every((code) => typeof code === 'string'))) &&
+      Array.isArray(value.types) &&
+      value.types.every((holidayType) => typeof holidayType === 'string')
     );
   }
 

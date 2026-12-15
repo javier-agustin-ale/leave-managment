@@ -1,14 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { LeaveType } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HolidaysService } from '../holidays/holidays.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AnalyticsService } from './analytics.service.js';
 
 describe('AnalyticsService', () => {
   const companyId = 'company-id';
   const findMany = vi.fn();
-  const getPublicHolidays = vi.fn();
   let service: AnalyticsService;
 
   beforeEach(() => {
@@ -16,46 +14,72 @@ describe('AnalyticsService', () => {
     vi.setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
     vi.clearAllMocks();
     findMany.mockResolvedValue([]);
-    getPublicHolidays.mockResolvedValue([]);
-    service = new AnalyticsService(
-      { leaveRequest: { findMany } } as unknown as PrismaService,
-      { getPublicHolidays } as unknown as HolidaysService,
-    );
+    service = new AnalyticsService({
+      leaveRequestDailyUsage: { findMany },
+    } as unknown as PrismaService);
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('uses only approved requests and scopes every query to the authenticated company', async () => {
+  it('scopes daily usage to approved requests in the authenticated company', async () => {
     await service.getCompanyAnalytics(companyId, 2025);
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          companyId,
-          status: 'APPROVED',
+          leaveRequest: {
+            is: { companyId, status: 'APPROVED' },
+          },
+          OR: [
+            {
+              date: {
+                gte: new Date('2024-01-01T00:00:00.000Z'),
+                lte: new Date('2024-12-31T00:00:00.000Z'),
+              },
+            },
+            {
+              date: {
+                gte: new Date('2025-01-01T00:00:00.000Z'),
+                lte: new Date('2025-12-31T00:00:00.000Z'),
+              },
+            },
+          ],
         }),
-        select: expect.objectContaining({
-          type: true,
-          startDate: true,
-          endDate: true,
-        }),
+        select: {
+          date: true,
+          workingDays: true,
+          leaveRequest: { select: { type: true } },
+        },
       }),
     );
-    expect(findMany.mock.calls[0][0].where).not.toHaveProperty('user.isActive');
-    expect(getPublicHolidays).toHaveBeenCalledWith(companyId, 2025);
-    expect(getPublicHolidays).toHaveBeenCalledWith(companyId, 2024);
+    expect(findMany.mock.calls[0][0].where).not.toHaveProperty(
+      'leaveRequest.is.user.isActive',
+    );
   });
 
-  it('splits approved employee-days across month boundaries', async () => {
+  it('aggregates stored employee-days across month boundaries', async () => {
     findMany.mockResolvedValue([
       {
-        type: LeaveType.VACATION,
-        startDate: new Date('2026-03-30T00:00:00.000Z'),
-        endDate: new Date('2026-04-02T00:00:00.000Z'),
-        startAfternoon: false,
-        endMorning: false,
+        date: new Date('2026-03-30T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.VACATION },
+      },
+      {
+        date: new Date('2026-03-31T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.VACATION },
+      },
+      {
+        date: new Date('2026-04-01T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.VACATION },
+      },
+      {
+        date: new Date('2026-04-02T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.VACATION },
       },
     ]);
 
@@ -73,14 +97,22 @@ describe('AnalyticsService', () => {
     ).toMatchObject({ employeeDays: 4, percentageOfTotal: 100 });
   });
 
-  it('splits requests crossing a year boundary into each calendar year', async () => {
+  it('aggregates requests crossing a year boundary into each year', async () => {
     findMany.mockResolvedValue([
       {
-        type: LeaveType.SICK,
-        startDate: new Date('2024-12-31T00:00:00.000Z'),
-        endDate: new Date('2025-01-02T00:00:00.000Z'),
-        startAfternoon: false,
-        endMorning: false,
+        date: new Date('2024-12-31T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.SICK },
+      },
+      {
+        date: new Date('2025-01-01T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.SICK },
+      },
+      {
+        date: new Date('2025-01-02T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.SICK },
       },
     ]);
 
@@ -91,22 +123,19 @@ describe('AnalyticsService', () => {
     expect(result.yearComparison[11].previousYearEmployeeDays).toBe(1);
   });
 
-  it('preserves half-days and excludes weekends and configured public holidays', async () => {
+  it('preserves fractional daily allocations and zero-fills all months', async () => {
     findMany.mockResolvedValue([
       {
-        type: LeaveType.VACATION,
-        startDate: new Date('2026-06-05T00:00:00.000Z'),
-        endDate: new Date('2026-06-09T00:00:00.000Z'),
-        startAfternoon: true,
-        endMorning: true,
+        date: new Date('2026-06-05T00:00:00.000Z'),
+        workingDays: 0.5,
+        leaveRequest: { type: LeaveType.VACATION },
+      },
+      {
+        date: new Date('2026-06-09T00:00:00.000Z'),
+        workingDays: 0.5,
+        leaveRequest: { type: LeaveType.VACATION },
       },
     ]);
-    getPublicHolidays.mockImplementation(
-      async (_companyId: string, year: number) =>
-        year === 2026
-          ? [{ date: '2026-06-08', name: 'Holiday', localName: 'Holiday' }]
-          : [],
-    );
 
     const result = await service.getCompanyAnalytics(companyId, 2026);
 
@@ -114,9 +143,12 @@ describe('AnalyticsService', () => {
       result.monthlyAbsenceTrends[5].employeeDaysByLeaveType.VACATION,
     ).toBe(1);
     expect(result.kpis.totalApprovedAbsenceDays).toBe(1);
+    expect(
+      result.monthlyAbsenceTrends[0].employeeDaysByLeaveType.VACATION,
+    ).toBe(0);
   });
 
-  it('includes all categories and zero-filled months for an empty company', async () => {
+  it('includes all categories and zero-valued months for an empty company', async () => {
     const result = await service.getCompanyAnalytics(companyId, 2025);
 
     expect(result.monthlyAbsenceTrends).toHaveLength(12);
@@ -140,14 +172,42 @@ describe('AnalyticsService', () => {
 
   it('compares incomplete years through equivalent dates and clamps leap days', async () => {
     vi.setSystemTime(new Date('2026-02-28T12:00:00.000Z'));
+    findMany.mockResolvedValue([
+      {
+        date: new Date('2025-02-28T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.VACATION },
+      },
+      {
+        date: new Date('2025-03-02T00:00:00.000Z'),
+        workingDays: 1,
+        leaveRequest: { type: LeaveType.VACATION },
+      },
+    ]);
 
     const result = await service.getCompanyAnalytics(companyId);
 
     expect(result.reportingPeriod.endDate).toBe('2026-02-28');
     expect(result.comparisonPeriod.previousYearEndDate).toBe('2025-02-28');
+    expect(result.yearComparison[1].previousYearEmployeeDays).toBe(1);
     expect(result.yearComparison[1].selectedPeriodIncluded).toBe(true);
+    expect(result.yearComparison[2].previousYearEmployeeDays).toBe(0);
     expect(result.yearComparison[2].selectedPeriodIncluded).toBe(false);
     expect(result.yearComparison[2].previousPeriodIncluded).toBe(false);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: expect.arrayContaining([
+            {
+              date: {
+                gte: new Date('2026-01-01T00:00:00.000Z'),
+                lte: new Date('2026-02-28T00:00:00.000Z'),
+              },
+            },
+          ]),
+        }),
+      }),
+    );
   });
 
   it('rejects future or invalid reporting years', async () => {
