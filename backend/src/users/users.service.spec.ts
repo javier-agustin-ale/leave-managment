@@ -183,6 +183,17 @@ describe('UsersService', () => {
           reason: null,
           status: 'APPROVED',
         },
+        {
+          id: 'second-leave-id',
+          type: 'SICK',
+          startDate: new Date('2026-03-10T00:00:00.000Z'),
+          endDate: new Date('2026-03-10T23:59:59.999Z'),
+          startAfternoon: false,
+          endMorning: false,
+          workingDays: 1,
+          reason: null,
+          status: 'APPROVED',
+        },
       ],
     };
     const presentUser = { ...absentUser, id: 'present-id', leaveRequests: [] };

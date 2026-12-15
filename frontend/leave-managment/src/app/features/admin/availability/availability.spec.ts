@@ -21,7 +21,7 @@ function monthBounds(date: Date): { startDate: string; endDate: string } {
 
 function summaryValues(summary: HTMLElement): string[] {
   return Array.from(summary.querySelectorAll('article')).map(
-    (card) => card.querySelector('p.mt-3')?.textContent?.trim() ?? '',
+    (card) => card.querySelectorAll('p').item(1)?.textContent?.trim() ?? '',
   );
 }
 
@@ -31,9 +31,7 @@ function flushInitialPageRequests(
   pendingRequests = 0,
 ): void {
   controller.expectOne(`${holidaysEndpoint}?year=${new Date().getFullYear()}`).flush(holidays);
-  controller
-    .expectOne(`${leaveRequestsEndpoint}/pending-count`)
-    .flush(pendingRequests);
+  controller.expectOne(`${leaveRequestsEndpoint}/pending-count`).flush(pendingRequests);
 }
 
 function flushTodayAvailabilityCall(
@@ -122,6 +120,92 @@ describe('AdminAvailability', () => {
   afterEach(() => {
     httpTestingController.verify();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('scrolls to the current week on initial load and when Today is clicked', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T10:00:00.000Z'));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const dateValue = this.getAttribute('data-calendar-date');
+      if (dateValue) {
+        const day = Number(dateValue.slice(-2));
+        return new DOMRect(250 + (day - 1) * 44, 0, 44, 40);
+      }
+      if (this.getAttribute('role') === 'columnheader' && this.textContent?.trim() === 'Employee') {
+        return new DOMRect(0, 0, 250, 40);
+      }
+      return new DOMRect(0, 0, 300, 40);
+    });
+
+    const fixture = TestBed.createComponent(AdminAvailability);
+    fixture.detectChanges();
+    flushInitialPageRequests(httpTestingController);
+    flushTodayAvailabilityCall(httpTestingController, endpoint);
+    httpTestingController
+      .expectOne(
+        (request) =>
+          request.url === `${endpoint}/availability` &&
+          request.params.get('startDate') === '2026-12-01',
+      )
+      .flush([makeAvailability('present-id', 'Jordan Present', 'PRESENT')]);
+    httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const getViewport = (): HTMLDivElement =>
+      fixture.nativeElement.querySelector(
+        '[aria-label="Company availability calendar"] .overflow-x-auto',
+      ) as HTMLDivElement;
+    expect(getViewport().scrollLeft).toBe(572);
+
+    getViewport().scrollLeft = 0;
+    const todayButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.trim() === 'Today') as HTMLButtonElement;
+    todayButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(getViewport().scrollLeft).toBe(572);
+
+    getViewport().scrollLeft = 0;
+    const absentFilter = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '[role="group"] button',
+      ) as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.trim() === 'Absent') as HTMLButtonElement;
+    absentFilter.click();
+    fixture.detectChanges();
+    httpTestingController
+      .expectOne(
+        (request) =>
+          request.url === `${endpoint}/availability` && request.params.get('status') === 'ABSENT',
+      )
+      .flush([makeAvailability('absent-id', 'Morgan Absent', 'ABSENT')]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(getViewport().scrollLeft).toBe(572);
+
+    getViewport().scrollLeft = 0;
+    const teamLeader = fixture.nativeElement.querySelector(
+      '#availability-team-leader',
+    ) as HTMLSelectElement;
+    teamLeader.value = activeTeamLeader.id;
+    teamLeader.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    httpTestingController
+      .expectOne(
+        (request) =>
+          request.url === `${endpoint}/availability` &&
+          request.params.get('status') === 'ABSENT' &&
+          request.params.get('teamLeaderId') === activeTeamLeader.id,
+      )
+      .flush([makeAvailability('absent-id', 'Morgan Absent', 'ABSENT')]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(getViewport().scrollLeft).toBe(572);
   });
 
   it('fetches exact month bounds and re-fetches when month and API filters change', () => {
@@ -176,6 +260,9 @@ describe('AdminAvailability', () => {
     }
     monthRequest.flush([]);
     fixture.detectChanges();
+    expect(
+      summaryValues(fixture.nativeElement.querySelector('[aria-label="Availability summary"]')),
+    ).toEqual(['0', '0', '0']);
 
     const nextButton = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,

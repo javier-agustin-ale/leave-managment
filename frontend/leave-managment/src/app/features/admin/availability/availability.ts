@@ -1,5 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { finalize } from 'rxjs';
 import {
   AvailabilityStatus,
@@ -71,6 +81,13 @@ function dateOnlyValue(dateValue: string): string {
   return dateValue.slice(0, 10);
 }
 
+function weekStartDate(dateValue: string): string {
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return toDateValue(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
 function isoWeekNumber(year: number, monthIndex: number, day: number): number {
   const date = new Date(Date.UTC(year, monthIndex, day));
   const weekday = date.getUTCDay() || 7;
@@ -112,10 +129,13 @@ export class AdminAvailability {
   private readonly usersService = inject(UsersService);
   private readonly holidaysService = inject(HolidaysService);
   private readonly leaveRequestsService = inject(LeaveRequestsService);
+  private readonly injector = inject(Injector);
   private readonly refreshToken = signal(0);
   private readonly todayRefreshToken = signal(0);
   private readonly todayHolidayRefreshToken = signal(0);
   private readonly holidayRefreshToken = signal(0);
+  private readonly shouldScrollToCurrentWeek = signal(true);
+  private readonly calendarViewport = viewChild<ElementRef<HTMLDivElement>>('calendarViewport');
 
   protected readonly selectedMonth = signal(currentMonthValue());
   protected readonly searchTerm = signal('');
@@ -317,11 +337,10 @@ export class AdminAvailability {
   protected readonly presentTodayCount = computed(
     () => this.activeEmployeesToday().length - this.absentTodayCount(),
   );
-  protected readonly absentTodayCount = computed(
-    () =>
-      this.isTodayWorkingDay()
-        ? this.activeEmployeesToday().filter((person) => person.presenceStatus === 'ABSENT').length
-        : 0,
+  protected readonly absentTodayCount = computed(() =>
+    this.isTodayWorkingDay()
+      ? this.activeEmployeesToday().filter((person) => person.presenceStatus === 'ABSENT').length
+      : 0,
   );
   protected readonly todayAvailabilityPercentage = computed(() => {
     const total = this.activeEmployeesToday().length;
@@ -330,6 +349,7 @@ export class AdminAvailability {
 
   private readonly availabilityEffect = effect((onCleanup) => {
     const params = this.availabilityParams();
+    this.shouldScrollToCurrentWeek.set(this.selectedMonth() === currentMonthValue());
     this.refreshToken();
     this.isLoading.set(true);
     this.loadError.set(null);
@@ -348,20 +368,49 @@ export class AdminAvailability {
     onCleanup(() => subscription.unsubscribe());
   });
 
+  private readonly scrollToCurrentWeekEffect = effect(() => {
+    if (
+      !this.shouldScrollToCurrentWeek() ||
+      this.selectedMonth() !== currentMonthValue() ||
+      this.isLoading() ||
+      this.availability() === null ||
+      this.filteredAvailability().length === 0
+    ) {
+      return;
+    }
+
+    afterNextRender(
+      () => {
+        if (
+          !this.shouldScrollToCurrentWeek() ||
+          this.selectedMonth() !== currentMonthValue() ||
+          this.isLoading() ||
+          this.availability() === null ||
+          this.filteredAvailability().length === 0
+        ) {
+          return;
+        }
+
+        if (this.scrollCalendarToCurrentWeek()) {
+          this.shouldScrollToCurrentWeek.set(false);
+        }
+      },
+      { injector: this.injector },
+    );
+  });
+
   private readonly todayAvailabilityEffect = effect((onCleanup) => {
     const params = this.todayAvailabilityParams();
     this.todayRefreshToken();
     this.todayLoadError.set(null);
     this.todayAvailability.set(null);
 
-    const subscription = this.usersService
-      .getCompanyAvailability(params)
-      .subscribe({
-        next: (availability) => this.todayAvailability.set(availability),
-        error: (error: unknown) => {
-          this.todayLoadError.set(this.getErrorMessage(error));
-        },
-      });
+    const subscription = this.usersService.getCompanyAvailability(params).subscribe({
+      next: (availability) => this.todayAvailability.set(availability),
+      error: (error: unknown) => {
+        this.todayLoadError.set(this.getErrorMessage(error));
+      },
+    });
 
     onCleanup(() => subscription.unsubscribe());
   });
@@ -425,6 +474,7 @@ export class AdminAvailability {
   }
 
   protected goToCurrentMonth(): void {
+    this.shouldScrollToCurrentWeek.set(true);
     this.selectedMonth.set(currentMonthValue());
   }
 
@@ -569,6 +619,33 @@ export class AdminAvailability {
 
   protected calendarGridColumns(): string {
     return `minmax(14rem, 15rem) repeat(${this.calendarDays().length}, minmax(2.75rem, 1fr))`;
+  }
+
+  private scrollCalendarToCurrentWeek(): boolean {
+    const viewport = this.calendarViewport()?.nativeElement;
+    const days = this.calendarDays();
+    const targetDate =
+      days.find((day) => day.date === weekStartDate(this.todayDate()))?.date ?? days[0]?.date;
+    if (!viewport || !targetDate) {
+      return false;
+    }
+
+    const employeeHeader = viewport.querySelector<HTMLElement>('[role="columnheader"]');
+    const targetHeader = viewport.querySelector<HTMLElement>(
+      `[data-calendar-date="${targetDate}"]`,
+    );
+    if (!employeeHeader || !targetHeader) {
+      return false;
+    }
+
+    const viewportLeft = viewport.getBoundingClientRect().left + viewport.clientLeft;
+    const desiredScrollLeft =
+      viewport.scrollLeft +
+      targetHeader.getBoundingClientRect().left -
+      viewportLeft -
+      employeeHeader.getBoundingClientRect().width;
+    viewport.scrollLeft = Math.max(0, desiredScrollLeft);
+    return true;
   }
 
   protected userInitials(fullName: string): string {
