@@ -1,0 +1,284 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { DecimalPipe } from '@angular/common';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import type { ChartData, ChartOptions } from 'chart.js';
+import { BaseChartDirective } from 'ng2-charts';
+import { finalize } from 'rxjs';
+import type { CompanyAnalyticsResponse, LeaveType } from '../../../core/models/models';
+import { CompanyAnalyticsService } from '../../../core/services/company-analytics.service';
+
+const MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const CATEGORY_COLORS = [
+  { border: '#3b82f6', fill: 'rgba(59, 130, 246, 0.62)' },
+  { border: '#fb923c', fill: 'rgba(251, 146, 60, 0.72)' },
+  { border: '#4bbf8b', fill: 'rgba(75, 191, 139, 0.72)' },
+  { border: '#a78bfa', fill: 'rgba(167, 139, 250, 0.72)' },
+  { border: '#14b8a6', fill: 'rgba(20, 184, 166, 0.72)' },
+  { border: '#f472b6', fill: 'rgba(244, 114, 182, 0.72)' },
+];
+
+@Component({
+  selector: 'app-admin-analytics',
+  imports: [BaseChartDirective, DecimalPipe],
+  templateUrl: './analytics.html',
+})
+export class AdminAnalytics {
+  private readonly analyticsService = inject(CompanyAnalyticsService);
+  private readonly refreshToken = signal(0);
+
+  protected readonly currentUtcYear = new Date().getUTCFullYear();
+  protected readonly selectedYear = signal(this.currentUtcYear);
+  protected readonly analytics = signal<CompanyAnalyticsResponse | null>(null);
+  protected readonly isLoading = signal(true);
+  protected readonly loadError = signal<string | null>(null);
+  protected readonly commonCategoryShare = computed(() => {
+    const report = this.analytics();
+    const category = report?.kpis.mostCommonAbsenceCategory;
+    return category
+      ? (report?.absenceByCategory.find((item) => item.leaveType === category)?.percentageOfTotal ??
+          0)
+      : null;
+  });
+  protected readonly yearOverYearTrend = computed(() => {
+    const report = this.analytics();
+    if (!report) {
+      return null;
+    }
+
+    const comparableMonths = report.yearComparison.filter(
+      (month) => month.selectedPeriodIncluded && month.previousPeriodIncluded,
+    );
+    const previousTotal = comparableMonths.reduce(
+      (total, month) => total + month.previousYearEmployeeDays,
+      0,
+    );
+    if (previousTotal === 0) {
+      return null;
+    }
+
+    const selectedTotal = comparableMonths.reduce(
+      (total, month) => total + month.selectedYearEmployeeDays,
+      0,
+    );
+    const change = ((selectedTotal - previousTotal) / previousTotal) * 100;
+
+    return {
+      amount: Math.abs(change),
+      direction: change < 0 ? 'lower' : change > 0 ? 'higher' : 'unchanged',
+    } as const;
+  });
+  protected readonly monthlyTrendData = computed<ChartData<'line'>>(() => {
+    const report = this.analytics();
+    return {
+      labels: MONTH_LABELS,
+      datasets: (report?.categories ?? []).map((category, index) => {
+        const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+        return {
+          label: this.leaveTypeLabel(category),
+          data: (report?.monthlyAbsenceTrends ?? []).map(
+            (month) => month.employeeDaysByLeaveType[category] ?? 0,
+          ),
+          borderColor: color.border,
+          backgroundColor: color.fill,
+          borderWidth: 1.5,
+          fill: true,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          stack: 'absence',
+        };
+      }),
+    };
+  });
+  protected readonly monthlyTrendOptions: ChartOptions<'line'> = {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: {
+        position: 'bottom',
+        labels: { usePointStyle: true, boxWidth: 7, padding: 14 },
+      },
+      tooltip: { enabled: true },
+    },
+    scales: {
+      x: { stacked: true, grid: { display: false } },
+      y: {
+        stacked: true,
+        beginAtZero: true,
+        title: { display: true, text: 'Employee-days' },
+        ticks: { precision: 0 },
+        grid: { color: '#e2e8f0' },
+      },
+    },
+  };
+  protected readonly categoryBarData = computed<ChartData<'bar'>>(() => {
+    const report = this.analytics();
+    const totals = report?.absenceByCategory ?? [];
+    return {
+      labels: totals.map((item) => this.leaveTypeLabel(item.leaveType)),
+      datasets: [
+        {
+          label: 'Employee-days',
+          data: totals.map((item) => item.employeeDays),
+          backgroundColor: totals.map(
+            (_, index) => CATEGORY_COLORS[index % CATEGORY_COLORS.length].border,
+          ),
+          borderRadius: 5,
+          maxBarThickness: 18,
+        },
+      ],
+    };
+  });
+  protected readonly categoryBarOptions: ChartOptions<'bar'> = {
+    indexAxis: 'y',
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: (context) => {
+            const category = this.analytics()?.absenceByCategory[context.dataIndex];
+            const percentage = category?.percentageOfTotal ?? 0;
+            return `${(context.parsed.x ?? 0).toFixed(1)} employee-days (${percentage.toFixed(0)}%)`;
+          },
+        },
+      },
+    },
+    scales: {
+      x: {
+        beginAtZero: true,
+        ticks: { precision: 0 },
+        grid: { color: '#e2e8f0' },
+      },
+      y: { grid: { display: false } },
+    },
+  };
+  protected readonly yearComparisonData = computed<ChartData<'bar'>>(() => {
+    const report = this.analytics();
+    const months = report?.yearComparison ?? [];
+    return {
+      labels: MONTH_LABELS,
+      datasets: [
+        {
+          label: String(report?.previousYear ?? this.selectedYear() - 1),
+          data: months.map((month) =>
+            month.previousPeriodIncluded ? month.previousYearEmployeeDays : null,
+          ),
+          backgroundColor: '#cbd5e1',
+          borderRadius: 4,
+          maxBarThickness: 14,
+        },
+        {
+          label: String(report?.year ?? this.selectedYear()),
+          data: months.map((month) =>
+            month.selectedPeriodIncluded ? month.selectedYearEmployeeDays : null,
+          ),
+          backgroundColor: '#5b3fe4',
+          borderRadius: 4,
+          maxBarThickness: 14,
+        },
+      ],
+    };
+  });
+  protected readonly yearComparisonOptions: ChartOptions<'bar'> = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        position: 'top',
+        align: 'end',
+        labels: { usePointStyle: true, boxWidth: 7, padding: 12 },
+      },
+      tooltip: { enabled: true },
+    },
+    scales: {
+      x: { grid: { display: false } },
+      y: {
+        beginAtZero: true,
+        ticks: { precision: 0 },
+        grid: { color: '#e2e8f0' },
+      },
+    },
+  };
+
+  private readonly analyticsEffect = effect((onCleanup) => {
+    const year = this.selectedYear();
+    this.refreshToken();
+    this.analytics.set(null);
+    this.loadError.set(null);
+    this.isLoading.set(true);
+
+    const subscription = this.analyticsService
+      .getCompanyAnalytics(year)
+      .pipe(finalize(() => this.isLoading.set(false)))
+      .subscribe({
+        next: (analytics) => this.analytics.set(analytics),
+        error: (error: unknown) => this.loadError.set(this.getErrorMessage(error)),
+      });
+
+    onCleanup(() => subscription.unsubscribe());
+  });
+
+  protected previousReportingYear(): void {
+    const year = this.selectedYear();
+    if (year > 1) {
+      this.selectedYear.set(year - 1);
+    }
+  }
+
+  protected nextReportingYear(): void {
+    const year = this.selectedYear();
+    if (year < this.currentUtcYear) {
+      this.selectedYear.set(year + 1);
+    }
+  }
+
+  protected retry(): void {
+    this.refreshToken.update((token) => token + 1);
+  }
+
+  protected leaveTypeLabel(type: LeaveType | null): string {
+    if (!type) {
+      return 'No approved absences';
+    }
+
+    return type
+      .toLocaleLowerCase()
+      .split('_')
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+  }
+
+  private getErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      const message = error.error?.message;
+      if (typeof message === 'string') {
+        return message;
+      }
+      if (Array.isArray(message) && message.every((item) => typeof item === 'string')) {
+        return message.join(', ');
+      }
+      return error.status === 0
+        ? 'Unable to reach the analytics service. Check your connection and try again.'
+        : error.message;
+    }
+
+    return 'Unable to load company analytics. Please try again.';
+  }
+}

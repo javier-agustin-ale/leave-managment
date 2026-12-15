@@ -48,6 +48,7 @@ describe('Shell', () => {
     expect(navigation).toContain('My Space');
     expect(navigation).not.toContain('Team Approvals');
     expect(navigation).not.toContain('Company Availability');
+    expect(navigation).not.toContain('Company Analytics');
     expect(navigation).not.toContain('Manage Users');
     expect(navigation).not.toContain('Integrations');
     expect(element.textContent).toContain('Taylor Employee');
@@ -70,6 +71,7 @@ describe('Shell', () => {
       fixture.nativeElement.querySelector('[aria-label="1 pending team requests"]')?.textContent,
     ).toContain('1');
     expect(navigation).not.toContain('Company Availability');
+    expect(navigation).not.toContain('Company Analytics');
     expect(navigation).not.toContain('Manage Users');
     expect(navigation).not.toContain('Integrations');
   });
@@ -89,6 +91,7 @@ describe('Shell', () => {
     expect(navigation).toContain('Notification Preferences');
     expect(navigation).toContain('Leader Approvals');
     expect(navigation).toContain('Company Availability');
+    expect(navigation).toContain('Company Analytics');
     expect(navigation).toContain('Manage Users');
     expect(navigation).toContain('Integrations');
     expect(navigation).toContain('Integrations & Config');

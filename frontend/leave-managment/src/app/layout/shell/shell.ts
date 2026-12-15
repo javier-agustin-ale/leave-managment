@@ -8,6 +8,7 @@ type NavigationIcon =
   | 'space'
   | 'approvals'
   | 'availability'
+  | 'analytics'
   | 'users'
   | 'integrations'
   | 'settings';
@@ -69,6 +70,12 @@ export class Shell {
         label: 'Company Availability',
         route: '/admin/availability',
         icon: 'availability',
+        roles: ['ADMINISTRATOR'],
+      },
+      {
+        label: 'Company Analytics',
+        route: '/admin/analytics',
+        icon: 'analytics',
         roles: ['ADMINISTRATOR'],
       },
       {
