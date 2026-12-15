@@ -115,6 +115,18 @@ describe('LeaveRequestsService workflows', () => {
         startAfternoon: true,
         endMorning: true,
         workingDays: 1,
+        dailyUsages: {
+          create: [
+            {
+              date: new Date('2026-03-09T00:00:00.000Z'),
+              workingDays: 0.5,
+            },
+            {
+              date: new Date('2026-03-11T00:00:00.000Z'),
+              workingDays: 0.5,
+            },
+          ],
+        },
         reason: 'Travel',
       },
     });
@@ -150,6 +162,14 @@ describe('LeaveRequestsService workflows', () => {
         startAfternoon: false,
         endMorning: true,
         workingDays: 0.5,
+        dailyUsages: {
+          create: [
+            {
+              date: new Date('2026-03-09T00:00:00.000Z'),
+              workingDays: 0.5,
+            },
+          ],
+        },
         reason: undefined,
       },
     });
@@ -224,6 +244,18 @@ describe('LeaveRequestsService workflows', () => {
           create: [
             { year: 2026, workingDays: 1 },
             { year: 2027, workingDays: 1 },
+          ],
+        },
+        dailyUsages: {
+          create: [
+            {
+              date: new Date('2026-12-31T00:00:00.000Z'),
+              workingDays: 1,
+            },
+            {
+              date: new Date('2027-01-04T00:00:00.000Z'),
+              workingDays: 1,
+            },
           ],
         },
       }),

@@ -71,6 +71,14 @@ export const routes: Routes = [
               ),
           },
           {
+            path: 'analytics',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            loadChildren: () =>
+              import('./features/admin/analytics/analytics.routes').then(
+                (module) => module.ANALYTICS_ROUTES,
+              ),
+          },
+          {
             path: 'users',
             canActivate: [roleGuard(['ADMINISTRATOR'])],
             title: 'Manage Users',

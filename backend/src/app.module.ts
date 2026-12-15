@@ -6,6 +6,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { TrustedOriginGuard } from './auth/guards/trusted-origin.guard.js';
+import { AnalyticsModule } from './analytics/analytics.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { LeaveRequestsModule } from './leave-requests/leave-requests.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -19,6 +20,7 @@ import { validateEnvironment } from './config/environment.js';
     EventEmitterModule.forRoot(),
     PrismaModule,
     AuthModule,
+    AnalyticsModule,
     HolidaysModule,
     LeaveRequestsModule,
     NotificationsModule,

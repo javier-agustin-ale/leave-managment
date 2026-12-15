@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { calculateWorkingDays } from './working-days.util.js';
+import {
+  calculateDailyWorkingDays,
+  calculateWorkingDays,
+} from './working-days.util.js';
 
 describe('calculateWorkingDays', () => {
   it('counts weekdays inclusively across a weekend', () => {
@@ -92,5 +95,29 @@ describe('calculateWorkingDays', () => {
         { startAfternoon: true },
       ),
     ).toBe(0);
+  });
+
+  it('returns per-day fractional allocations consistent with the total', () => {
+    const dailyUsages = calculateDailyWorkingDays(
+      new Date('2026-03-06T00:00:00.000Z'),
+      new Date('2026-03-10T00:00:00.000Z'),
+      new Set(['2026-03-09']),
+      { startAfternoon: true, endMorning: true },
+    );
+
+    expect(dailyUsages).toEqual([
+      { date: '2026-03-06', workingDays: 0.5 },
+      { date: '2026-03-10', workingDays: 0.5 },
+    ]);
+    expect(
+      dailyUsages.reduce((total, usage) => total + usage.workingDays, 0),
+    ).toBe(
+      calculateWorkingDays(
+        new Date('2026-03-06T00:00:00.000Z'),
+        new Date('2026-03-10T00:00:00.000Z'),
+        new Set(['2026-03-09']),
+        { startAfternoon: true, endMorning: true },
+      ),
+    );
   });
 });
