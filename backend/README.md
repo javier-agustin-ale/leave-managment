@@ -50,6 +50,23 @@ date-only ranges include both days. A user is `ABSENT` when an approved leave
 overlaps the range, otherwise `PRESENT`. The status and team-leader filters
 apply to the returned active users.
 
+## Company analytics
+
+`GET /analytics/company` requires an authenticated `ADMINISTRATOR` and accepts
+an optional `year` query parameter. The year defaults to the current UTC year;
+future years and non-integer values are rejected. The company is always taken
+from the authenticated user. Analytics include approved employee-days for all
+employees, including deactivated accounts, and return twelve monthly buckets
+for every leave type.
+
+For the current year, selected-year totals end on the current UTC date. The
+year-comparison chart uses the equivalent period in the previous year, while
+the previous-year KPI is a full-calendar-year total. Monthly employee-days are
+recalculated from request dates using the current company holiday settings,
+weekend rules, and stored half-day flags; historical holiday settings are not
+snapshotted, so recalculated historical totals can differ from original
+request-level `workingDays`.
+
 ## Seed accounts
 
 The seed is safe to rerun and creates:
