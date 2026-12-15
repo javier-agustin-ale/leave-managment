@@ -8,13 +8,7 @@ import {
   User,
   UserAvailability,
 } from '../../../core/models/models';
-import {
-  CompanySettings,
-  CountryOption,
-  HolidaysService,
-  PublicHoliday,
-  RegionOption,
-} from '../../../core/services/holidays.service';
+import { HolidaysService, PublicHoliday } from '../../../core/services/holidays.service';
 import { CompanyAvailabilityParams, UsersService } from '../../../core/services/users.service';
 import { formatWorkingDaysLabel } from '../../../shared/utils/working-days.util';
 
@@ -114,6 +108,7 @@ export class AdminAvailability {
   private readonly usersService = inject(UsersService);
   private readonly holidaysService = inject(HolidaysService);
   private readonly refreshToken = signal(0);
+  private readonly todayRefreshToken = signal(0);
   private readonly holidayRefreshToken = signal(0);
 
   protected readonly selectedMonth = signal(currentMonthValue());
@@ -129,34 +124,24 @@ export class AdminAvailability {
   protected readonly publicHolidays = signal<PublicHoliday[]>([]);
   protected readonly isHolidayLoading = signal(true);
   protected readonly holidayError = signal<string | null>(null);
-  protected readonly companySettings = signal<CompanySettings | null>(null);
-  protected readonly isSettingsLoading = signal(true);
-  protected readonly settingsLoadError = signal<string | null>(null);
-  protected readonly isLocationSelectorOpen = signal(false);
-  protected readonly countryOptions = signal<CountryOption[]>([]);
-  protected readonly isCountriesLoading = signal(false);
-  protected readonly countriesError = signal<string | null>(null);
-  protected readonly regionOptions = signal<RegionOption[]>([]);
-  protected readonly isRegionsLoading = signal(false);
-  protected readonly regionsError = signal<string | null>(null);
-  protected readonly countrySearchTerm = signal('');
-  protected readonly draftCountryCode = signal('');
-  protected readonly draftRegionCode = signal('');
-  protected readonly isSavingSettings = signal(false);
-  protected readonly settingsSaveError = signal<string | null>(null);
-  protected readonly settingsSuccessMessage = signal<string | null>(null);
+  protected readonly todayAvailability = signal<UserAvailability[] | null>(null);
+  protected readonly isTodayLoading = signal(true);
+  protected readonly todayLoadError = signal<string | null>(null);
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
 
   protected readonly selectedYear = computed(() => parseMonth(this.selectedMonth()).year);
-  protected readonly filteredCountryOptions = computed(() => {
-    const searchTerm = this.countrySearchTerm().trim().toLocaleLowerCase();
-    return this.countryOptions().filter(
-      (country) =>
-        !searchTerm ||
-        country.name.toLocaleLowerCase().includes(searchTerm) ||
-        country.countryCode.toLocaleLowerCase().includes(searchTerm),
-    );
+  protected readonly todayDate = computed(() => {
+    const now = new Date();
+    return toDateValue(now.getFullYear(), now.getMonth(), now.getDate());
   });
+  protected readonly todayLabel = computed(() =>
+    new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(`${this.todayDate()}T12:00:00`)),
+  );
   protected readonly holidayByDate = computed(
     () => new Map(this.publicHolidays().map((holiday) => [holiday.date, holiday])),
   );
@@ -216,6 +201,17 @@ export class AdminAvailability {
     return {
       startDate,
       endDate,
+      ...(status === 'ALL' ? {} : { status }),
+      ...(teamLeaderId ? { teamLeaderId } : {}),
+    };
+  });
+  protected readonly todayAvailabilityParams = computed<CompanyAvailabilityParams>(() => {
+    const date = this.todayDate();
+    const status = this.statusFilter();
+    const teamLeaderId = this.teamLeaderFilter();
+    return {
+      startDate: date,
+      endDate: date,
       ...(status === 'ALL' ? {} : { status }),
       ...(teamLeaderId ? { teamLeaderId } : {}),
     };
@@ -293,6 +289,22 @@ export class AdminAvailability {
   protected readonly absentCount = computed(
     () => this.filteredAvailability().filter((person) => person.presenceStatus === 'ABSENT').length,
   );
+  protected readonly filteredTodayAvailability = computed(() => {
+    const searchTerm = this.searchTerm().trim().toLocaleLowerCase();
+    return (this.todayAvailability() ?? []).filter((person) =>
+      person.fullName.toLocaleLowerCase().includes(searchTerm),
+    );
+  });
+  protected readonly presentTodayCount = computed(
+    () =>
+      this.filteredTodayAvailability().filter((person) => person.presenceStatus === 'PRESENT')
+        .length,
+  );
+  protected readonly absentTodayCount = computed(
+    () =>
+      this.filteredTodayAvailability().filter((person) => person.presenceStatus === 'ABSENT')
+        .length,
+  );
 
   private readonly availabilityEffect = effect((onCleanup) => {
     const params = this.availabilityParams();
@@ -308,6 +320,26 @@ export class AdminAvailability {
         next: (availability) => this.availability.set(availability),
         error: (error: unknown) => {
           this.loadError.set(this.getErrorMessage(error));
+        },
+      });
+
+    onCleanup(() => subscription.unsubscribe());
+  });
+
+  private readonly todayAvailabilityEffect = effect((onCleanup) => {
+    const params = this.todayAvailabilityParams();
+    this.todayRefreshToken();
+    this.isTodayLoading.set(true);
+    this.todayLoadError.set(null);
+    this.todayAvailability.set(null);
+
+    const subscription = this.usersService
+      .getCompanyAvailability(params)
+      .pipe(finalize(() => this.isTodayLoading.set(false)))
+      .subscribe({
+        next: (availability) => this.todayAvailability.set(availability),
+        error: (error: unknown) => {
+          this.todayLoadError.set(this.getErrorMessage(error));
         },
       });
 
@@ -336,7 +368,6 @@ export class AdminAvailability {
 
   constructor() {
     this.loadTeamLeaders();
-    this.loadCompanySettings();
   }
 
   protected changeMonth(offset: number): void {
@@ -380,114 +411,16 @@ export class AdminAvailability {
     this.refreshToken.update((token) => token + 1);
   }
 
+  protected refreshTodayAvailability(): void {
+    this.todayRefreshToken.update((token) => token + 1);
+  }
+
   protected refreshTeamLeaders(): void {
     this.loadTeamLeaders();
   }
 
   protected refreshPublicHolidays(): void {
     this.holidayRefreshToken.update((token) => token + 1);
-  }
-
-  protected retryCompanySettings(): void {
-    this.loadCompanySettings();
-  }
-
-  protected openLocationSelector(): void {
-    const settings = this.companySettings();
-    if (!settings || this.isSettingsLoading()) {
-      return;
-    }
-
-    this.draftCountryCode.set(settings.countryCode);
-    this.draftRegionCode.set(settings.regionCode ?? '');
-    this.countrySearchTerm.set('');
-    this.settingsSaveError.set(null);
-    this.countriesError.set(null);
-    this.settingsSuccessMessage.set(null);
-    this.isLocationSelectorOpen.set(true);
-    this.loadCountryOptions();
-    this.loadRegionOptions(settings.countryCode);
-  }
-
-  protected closeLocationSelector(): void {
-    if (!this.isSavingSettings()) {
-      this.isLocationSelectorOpen.set(false);
-      this.settingsSaveError.set(null);
-    }
-  }
-
-  protected setCountrySearchTerm(event: Event): void {
-    const input = event.target;
-    if (input instanceof HTMLInputElement) {
-      this.countrySearchTerm.set(input.value);
-    }
-  }
-
-  protected setDraftCountry(event: Event): void {
-    const select = event.target;
-    if (select instanceof HTMLSelectElement) {
-      this.draftCountryCode.set(select.value);
-      this.draftRegionCode.set('');
-      this.regionsError.set(null);
-      this.loadRegionOptions(select.value);
-    }
-  }
-
-  protected setDraftRegion(event: Event): void {
-    const select = event.target;
-    if (select instanceof HTMLSelectElement) {
-      this.draftRegionCode.set(select.value);
-    }
-  }
-
-  protected saveCompanyLocation(): void {
-    const country = this.countryOptions().find(
-      (option) => option.countryCode === this.draftCountryCode(),
-    );
-    if (
-      !country ||
-      this.isSavingSettings() ||
-      this.isCountriesLoading() ||
-      this.isRegionsLoading()
-    ) {
-      return;
-    }
-
-    this.settingsSaveError.set(null);
-    this.isSavingSettings.set(true);
-    this.holidaysService
-      .updateSettings({
-        countryCode: country.countryCode,
-        countryName: country.name,
-        regionCode: this.draftRegionCode() || null,
-      })
-      .pipe(finalize(() => this.isSavingSettings.set(false)))
-      .subscribe({
-        next: (settings) => {
-          this.companySettings.set(settings);
-          this.isLocationSelectorOpen.set(false);
-          this.settingsSuccessMessage.set('Company holiday location updated.');
-          this.loadRegionOptions(settings.countryCode);
-          this.refreshPublicHolidays();
-        },
-        error: (error: unknown) => {
-          this.settingsSaveError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
-  protected dismissSettingsSuccessMessage(): void {
-    this.settingsSuccessMessage.set(null);
-  }
-
-  protected activeRegionName(): string | null {
-    const regionCode = this.companySettings()?.regionCode;
-    if (!regionCode) {
-      return null;
-    }
-    return (
-      this.regionOptions().find((region) => region.regionCode === regionCode)?.name ?? regionCode
-    );
   }
 
   protected roleLabel(role: User['role']): string {
@@ -619,52 +552,6 @@ export class AdminAvailability {
       return `${base} border-slate-600 bg-indigo-600 text-white ring-2 ring-inset ring-indigo-300`;
     }
     return `${base} border-slate-600 bg-slate-700 text-white`;
-  }
-
-  private loadCompanySettings(): void {
-    this.isSettingsLoading.set(true);
-    this.settingsLoadError.set(null);
-    this.holidaysService
-      .getSettings()
-      .pipe(finalize(() => this.isSettingsLoading.set(false)))
-      .subscribe({
-        next: (settings) => {
-          this.companySettings.set(settings);
-          this.loadRegionOptions(settings.countryCode);
-        },
-        error: (error: unknown) => {
-          this.settingsLoadError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
-  private loadCountryOptions(): void {
-    this.isCountriesLoading.set(true);
-    this.countriesError.set(null);
-    this.holidaysService
-      .getAvailableCountries()
-      .pipe(finalize(() => this.isCountriesLoading.set(false)))
-      .subscribe({
-        next: (countries) => this.countryOptions.set(countries),
-        error: (error: unknown) => {
-          this.countriesError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
-  private loadRegionOptions(countryCode: string): void {
-    this.isRegionsLoading.set(true);
-    this.regionsError.set(null);
-    this.holidaysService
-      .getAvailableRegions(countryCode)
-      .pipe(finalize(() => this.isRegionsLoading.set(false)))
-      .subscribe({
-        next: (regions) => this.regionOptions.set(regions),
-        error: (error: unknown) => {
-          this.regionOptions.set([]);
-          this.regionsError.set(this.getErrorMessage(error));
-        },
-      });
   }
 
   private loadTeamLeaders(): void {

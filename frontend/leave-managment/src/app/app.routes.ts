@@ -86,10 +86,9 @@ export const routes: Routes = [
           {
             path: 'integrations',
             canActivate: [roleGuard(['ADMINISTRATOR'])],
-            title: 'Integrations',
+            title: 'Integrations & Configuration',
             data: {
-              description:
-                'Configure Slack and company email notifications.',
+              description: 'Configure connected services and company-wide settings.',
             },
             loadComponent: () =>
               import('./features/admin/integrations/integrations').then(

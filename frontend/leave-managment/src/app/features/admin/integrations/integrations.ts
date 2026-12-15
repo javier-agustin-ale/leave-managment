@@ -7,6 +7,7 @@ import {
   IntegrationsService,
   SlackIntegrationConfiguration,
 } from '../../../core/services/integrations.service';
+import { CompanyHolidayLocation } from './company-holiday-location';
 
 interface SlackDraft {
   enabled: boolean;
@@ -26,7 +27,7 @@ interface EmailDraft {
 
 @Component({
   selector: 'app-admin-integrations',
-  imports: [FormField],
+  imports: [FormField, CompanyHolidayLocation],
   templateUrl: './integrations.html',
 })
 export class AdminIntegrations {

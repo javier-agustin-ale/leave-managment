@@ -78,7 +78,7 @@ export class Shell {
         roles: ['ADMINISTRATOR'],
       },
       {
-        label: 'Integrations',
+        label: 'Integrations & Config',
         route: '/admin/integrations',
         icon: 'integrations',
         roles: ['ADMINISTRATOR'],

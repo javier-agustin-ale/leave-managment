@@ -91,6 +91,7 @@ describe('Shell', () => {
     expect(navigation).toContain('Company Availability');
     expect(navigation).toContain('Manage Users');
     expect(navigation).toContain('Integrations');
+    expect(navigation).toContain('Integrations & Config');
     expect(
       fixture.nativeElement.querySelector('[aria-label="3 pending team requests"]'),
     ).toBeNull();

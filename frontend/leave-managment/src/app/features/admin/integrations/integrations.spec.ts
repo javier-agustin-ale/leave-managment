@@ -6,6 +6,7 @@ import { environment } from '../../../../environments/environment';
 import { AdminIntegrations } from './integrations';
 
 const endpoint = `${environment.apiUrl}/notifications`;
+const holidaysEndpoint = `${environment.apiUrl}/holidays`;
 
 describe('AdminIntegrations', () => {
   let fixture: ComponentFixture<AdminIntegrations>;
@@ -35,6 +36,13 @@ describe('AdminIntegrations', () => {
   ): void => {
     httpTestingController.expectOne(`${endpoint}/slack-integration`).flush(slack);
     httpTestingController.expectOne(`${endpoint}/email-settings`).flush(email);
+    httpTestingController.expectOne(`${holidaysEndpoint}/settings`).flush({
+      id: 'default',
+      countryCode: 'DE',
+      countryName: 'Germany',
+      regionCode: null,
+    });
+    httpTestingController.expectOne(`${holidaysEndpoint}/regions?countryCode=DE`).flush([]);
     fixture.detectChanges();
   };
 
@@ -55,8 +63,10 @@ describe('AdminIntegrations', () => {
     createPage();
     const slackRequest = httpTestingController.expectOne(`${endpoint}/slack-integration`);
     const emailRequest = httpTestingController.expectOne(`${endpoint}/email-settings`);
+    const holidaySettingsRequest = httpTestingController.expectOne(`${holidaysEndpoint}/settings`);
     expect(slackRequest.request.method).toBe('GET');
     expect(emailRequest.request.method).toBe('GET');
+    expect(holidaySettingsRequest.request.method).toBe('GET');
     slackRequest.flush({
       companyId: 'company-id',
       enabled: true,
@@ -72,10 +82,19 @@ describe('AdminIntegrations', () => {
       updatedAt: '2026-12-12T10:00:00.000Z',
       senderAddress: 'notifications@example.com',
     });
+    holidaySettingsRequest.flush({
+      id: 'default',
+      countryCode: 'DE',
+      countryName: 'Germany',
+      regionCode: null,
+    });
+    httpTestingController.expectOne(`${holidaysEndpoint}/regions?countryCode=DE`).flush([]);
     fixture.detectChanges();
 
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('h1')?.textContent).toContain('Integrations');
+    expect(element.querySelector('h1')?.textContent).toContain('Integrations & Configuration');
+    expect(element.textContent).toContain('Company holiday location');
+    expect(element.textContent).toContain('Germany (DE)');
     expect(element.textContent).toContain('Connected');
     expect(element.textContent).toContain('Email notifications');
     expect(element.textContent).toContain('notifications@example.com');
