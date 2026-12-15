@@ -1,7 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BaseChartDirective } from 'ng2-charts';
 import { environment } from '../../../../environments/environment';
 import { CompanyAnalyticsResponse, LeaveType } from '../../../core/models/models';
 import { AdminAnalytics } from './analytics';
@@ -47,10 +49,14 @@ function makeAnalytics(year: number): CompanyAnalyticsResponse {
       mostCommonAbsenceCategory: 'VACATION',
       previousYearTotalAbsenceDays: 8,
     },
-    monthlyAbsenceTrends: Array.from({ length: 12 }, (_, index) => ({
-      month: index + 1,
-      employeeDaysByLeaveType: emptyCategoryTotals(),
-    })),
+    monthlyAbsenceTrends: Array.from({ length: 12 }, (_, index) => {
+      const employeeDaysByLeaveType = emptyCategoryTotals();
+      if (index === 0) {
+        employeeDaysByLeaveType.VACATION = 10.5;
+      }
+
+      return { month: index + 1, employeeDaysByLeaveType };
+    }),
     absenceByCategory: categories.map((leaveType) => ({
       leaveType,
       employeeDays: leaveType === 'VACATION' ? 10.5 : 0,
@@ -87,6 +93,7 @@ describe('AdminAnalytics', () => {
     fixture.detectChanges();
 
     const year = new Date().getUTCFullYear();
+    expect(fixture.nativeElement.textContent).toContain('Loading monthly trends');
     const request = httpTestingController.expectOne(`${endpoint}?year=${year}`);
     expect(request.request.method).toBe('GET');
     request.flush(makeAnalytics(year));
@@ -110,7 +117,80 @@ describe('AdminAnalytics', () => {
       'Absence by Category',
     );
     expect(page.querySelector('#year-comparison-title')?.textContent).toContain('Year Comparison');
-    expect(page.querySelectorAll('canvas')).toHaveLength(3);
+    const chartDirectives = fixture.debugElement.queryAll(By.directive(BaseChartDirective));
+    expect(chartDirectives).toHaveLength(3);
+    const monthlyChart = chartDirectives[0].injector.get(BaseChartDirective);
+    expect(monthlyChart.data?.labels).toEqual([
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ]);
+    expect(monthlyChart.data?.datasets).toHaveLength(makeAnalytics(year).categories.length);
+    expect(monthlyChart.data?.datasets[0].data).toEqual([10.5, ...Array(11).fill(0)]);
+    expect(monthlyChart.data?.datasets.slice(1).map((dataset) => dataset.data)).toEqual(
+      makeAnalytics(year)
+        .categories.slice(1)
+        .map(() => Array(12).fill(0)),
+    );
+  });
+
+  it('shows an empty state when the reporting year has no approved absences', () => {
+    const fixture = TestBed.createComponent(AdminAnalytics);
+    fixture.detectChanges();
+
+    const year = new Date().getUTCFullYear();
+    const report = makeAnalytics(year);
+    report.kpis.totalApprovedAbsenceDays = 0;
+    report.kpis.averageMonthlyAbsenceDays = 0;
+    report.kpis.mostCommonAbsenceCategory = null;
+    report.absenceByCategory = report.absenceByCategory.map((category) => ({
+      ...category,
+      employeeDays: 0,
+      percentageOfTotal: 0,
+    }));
+
+    httpTestingController.expectOne(`${endpoint}?year=${year}`).flush(report);
+    fixture.detectChanges();
+
+    const monthlySection = (fixture.nativeElement as HTMLElement)
+      .querySelector('#monthly-trends-title')
+      ?.closest('section');
+    expect(monthlySection?.textContent).toContain(
+      `No approved absences for ${year}. Monthly totals are zero.`,
+    );
+    expect(monthlySection?.querySelector('canvas')).toBeNull();
+  });
+
+  it('shows a retryable error state for a failed monthly analytics request', () => {
+    const fixture = TestBed.createComponent(AdminAnalytics);
+    fixture.detectChanges();
+
+    const year = new Date().getUTCFullYear();
+    httpTestingController.expectOne(`${endpoint}?year=${year}`).flush(
+      { message: 'Analytics temporarily unavailable' },
+      {
+        status: 500,
+        statusText: 'Server Error',
+      },
+    );
+    fixture.detectChanges();
+
+    const monthlySection = (fixture.nativeElement as HTMLElement)
+      .querySelector('#monthly-trends-title')
+      ?.closest('section');
+    expect(monthlySection?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Analytics temporarily unavailable',
+    );
+    expect(monthlySection?.querySelector('button')?.textContent).toContain('Try again');
   });
 
   it('reloads analytics from the year arrow controls', () => {

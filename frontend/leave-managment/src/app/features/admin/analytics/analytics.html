@@ -242,25 +242,46 @@
         {{ selectedYear() }}
       </span>
     </div>
-    <div
-      class="mt-4 h-64 sm:h-72"
-      role="img"
-      aria-label="Monthly absence trends stacked area chart"
-    >
-      @if (analytics()) {
-        <canvas
-          baseChart
-          [type]="'line'"
-          [data]="monthlyTrendData()"
-          [options]="monthlyTrendOptions"
-        ></canvas>
-      } @else if (isLoading()) {
+    <div class="mt-4 h-64 sm:h-72">
+      @if (isLoading()) {
         <div
           class="grid h-full place-items-center rounded-xl bg-slate-50 text-sm text-slate-500"
           role="status"
         >
           Loading monthly trends…
         </div>
+      } @else if (loadError(); as message) {
+        <div
+          class="flex h-full flex-wrap items-center justify-center gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-800"
+          role="alert"
+        >
+          <span>{{ message }}</span>
+          <button
+            type="button"
+            class="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            (click)="retry()"
+          >
+            Try again
+          </button>
+        </div>
+      } @else if (analytics(); as report) {
+        @if (report.kpis.totalApprovedAbsenceDays === 0) {
+          <div
+            class="grid h-full place-items-center rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500"
+            role="status"
+          >
+            No approved absences for {{ report.year }}. Monthly totals are zero.
+          </div>
+        } @else {
+          <canvas
+            baseChart
+            [type]="'line'"
+            [data]="monthlyTrendData()"
+            [options]="monthlyTrendOptions"
+            role="img"
+            aria-label="Monthly absence trends stacked area chart"
+          ></canvas>
+        }
       }
     </div>
   </section>

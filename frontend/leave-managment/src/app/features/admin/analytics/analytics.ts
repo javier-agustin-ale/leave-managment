@@ -22,6 +22,21 @@ const MONTH_LABELS = [
   'Dec',
 ];
 
+const FULL_MONTH_LABELS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 const CATEGORY_COLORS = [
   { border: '#3b82f6', fill: 'rgba(59, 130, 246, 0.62)' },
   { border: '#fb923c', fill: 'rgba(251, 146, 60, 0.72)' },
@@ -84,7 +99,7 @@ export class AdminAnalytics {
   protected readonly monthlyTrendData = computed<ChartData<'line'>>(() => {
     const report = this.analytics();
     return {
-      labels: MONTH_LABELS,
+      labels: FULL_MONTH_LABELS,
       datasets: (report?.categories ?? []).map((category, index) => {
         const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
         return {
@@ -113,14 +128,38 @@ export class AdminAnalytics {
         position: 'bottom',
         labels: { usePointStyle: true, boxWidth: 7, padding: 14 },
       },
-      tooltip: { enabled: true },
+      tooltip: {
+        enabled: true,
+        mode: 'index',
+        intersect: false,
+        callbacks: {
+          title: (items) => items[0]?.label ?? '',
+          label: (context) =>
+            `${context.dataset.label}: ${(context.parsed.y ?? 0).toFixed(1)} employee-days`,
+          footer: (items) => {
+            const dataIndex = items[0]?.dataIndex;
+            const month = this.analytics()?.monthlyAbsenceTrends.find(
+              (entry) => entry.month === (dataIndex ?? -1) + 1,
+            );
+            if (!month) {
+              return '';
+            }
+
+            const total = Object.values(month.employeeDaysByLeaveType).reduce(
+              (sum, days) => sum + days,
+              0,
+            );
+            return `Total absence days: ${total.toFixed(1)}`;
+          },
+        },
+      },
     },
     scales: {
       x: { stacked: true, grid: { display: false } },
       y: {
         stacked: true,
         beginAtZero: true,
-        title: { display: true, text: 'Employee-days' },
+        title: { display: true, text: 'Approved employee-days' },
         ticks: { precision: 0 },
         grid: { color: '#e2e8f0' },
       },
