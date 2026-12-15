@@ -95,6 +95,7 @@ describe('AdminAnalytics', () => {
     const year = new Date().getUTCFullYear();
     expect(fixture.nativeElement.textContent).toContain('Loading monthly trends');
     expect(fixture.nativeElement.textContent).toContain('Loading categories');
+    expect(fixture.nativeElement.textContent).toContain('Loading year comparison');
     const request = httpTestingController.expectOne(`${endpoint}?year=${year}`);
     expect(request.request.method).toBe('GET');
     request.flush(makeAnalytics(year));
@@ -235,6 +236,71 @@ describe('AdminAnalytics', () => {
     expect(categorySection?.querySelector('canvas')).toBeNull();
   });
 
+  it('compares grouped employee-day columns over equivalent included periods', () => {
+    const fixture = TestBed.createComponent(AdminAnalytics);
+    fixture.detectChanges();
+
+    const year = new Date().getUTCFullYear();
+    const report = makeAnalytics(year);
+    report.yearComparison = Array.from({ length: 12 }, (_, index) => ({
+      month: index + 1,
+      selectedYearEmployeeDays: index === 0 ? 1.25 : index === 2 ? 3 : index > 2 ? 99 : 0,
+      previousYearEmployeeDays: index === 0 ? 2.75 : index > 2 ? 99 : 0,
+      selectedPeriodIncluded: index < 3,
+      previousPeriodIncluded: index < 3,
+    }));
+
+    httpTestingController.expectOne(`${endpoint}?year=${year}`).flush(report);
+    fixture.detectChanges();
+
+    const comparisonChart = fixture.debugElement
+      .queryAll(By.directive(BaseChartDirective))[2]
+      .injector.get(BaseChartDirective);
+    expect(comparisonChart.data?.labels).toEqual([
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ]);
+    expect(comparisonChart.data?.datasets.map((dataset) => dataset.label)).toEqual([
+      String(year - 1),
+      String(year),
+    ]);
+    expect(comparisonChart.data?.datasets[0].data).toEqual([2.75, 0, 0, ...Array(9).fill(null)]);
+    expect(comparisonChart.data?.datasets[1].data).toEqual([1.25, 0, 3, ...Array(9).fill(null)]);
+    expect(comparisonChart.data?.datasets[0].backgroundColor).not.toBe(
+      comparisonChart.data?.datasets[1].backgroundColor,
+    );
+    expect(comparisonChart.data?.datasets.every((dataset) => dataset.grouped)).toBe(true);
+  });
+
+  it('shows an empty state when the API returns no comparison months', () => {
+    const fixture = TestBed.createComponent(AdminAnalytics);
+    fixture.detectChanges();
+
+    const year = new Date().getUTCFullYear();
+    const report = makeAnalytics(year);
+    report.yearComparison = [];
+    httpTestingController.expectOne(`${endpoint}?year=${year}`).flush(report);
+    fixture.detectChanges();
+
+    const comparisonSection = (fixture.nativeElement as HTMLElement)
+      .querySelector('#year-comparison-title')
+      ?.closest('section');
+    expect(comparisonSection?.textContent).toContain(
+      `No comparable monthly employee-day data is available for ${year}.`,
+    );
+    expect(comparisonSection?.querySelector('canvas')).toBeNull();
+  });
+
   it('shows a retryable error state for a failed monthly analytics request', () => {
     const fixture = TestBed.createComponent(AdminAnalytics);
     fixture.detectChanges();
@@ -260,6 +326,12 @@ describe('AdminAnalytics', () => {
       .querySelector('#category-absence-title')
       ?.closest('section');
     expect(categorySection?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Analytics temporarily unavailable',
+    );
+    const comparisonSection = (fixture.nativeElement as HTMLElement)
+      .querySelector('#year-comparison-title')
+      ?.closest('section');
+    expect(comparisonSection?.querySelector('[role="alert"]')?.textContent).toContain(
       'Analytics temporarily unavailable',
     );
   });
@@ -289,6 +361,13 @@ describe('AdminAnalytics', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="Reporting year"]')?.textContent,
     ).toContain(String(year - 1));
+    let comparisonChart = fixture.debugElement
+      .queryAll(By.directive(BaseChartDirective))[2]
+      .injector.get(BaseChartDirective);
+    expect(comparisonChart.data?.datasets.map((dataset) => dataset.label)).toEqual([
+      String(year - 2),
+      String(year - 1),
+    ]);
 
     nextButton.click();
     fixture.detectChanges();
@@ -297,5 +376,12 @@ describe('AdminAnalytics', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="Reporting year"]')?.textContent,
     ).toContain(String(year));
+    comparisonChart = fixture.debugElement
+      .queryAll(By.directive(BaseChartDirective))[2]
+      .injector.get(BaseChartDirective);
+    expect(comparisonChart.data?.datasets.map((dataset) => dataset.label)).toEqual([
+      String(year - 1),
+      String(year),
+    ]);
   });
 });

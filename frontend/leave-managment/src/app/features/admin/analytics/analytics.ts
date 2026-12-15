@@ -281,9 +281,11 @@ export class AdminAnalytics {
           data: months.map((month) =>
             month.previousPeriodIncluded ? month.previousYearEmployeeDays : null,
           ),
-          backgroundColor: '#cbd5e1',
+          backgroundColor: '#94a3b8',
+          borderColor: '#94a3b8',
           borderRadius: 4,
           maxBarThickness: 14,
+          grouped: true,
         },
         {
           label: String(report?.year ?? this.selectedYear()),
@@ -291,8 +293,10 @@ export class AdminAnalytics {
             month.selectedPeriodIncluded ? month.selectedYearEmployeeDays : null,
           ),
           backgroundColor: '#5b3fe4',
+          borderColor: '#5b3fe4',
           borderRadius: 4,
           maxBarThickness: 14,
+          grouped: true,
         },
       ],
     };
@@ -300,18 +304,29 @@ export class AdminAnalytics {
   protected readonly yearComparisonOptions: ChartOptions<'bar'> = {
     responsive: true,
     maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
     plugins: {
       legend: {
         position: 'top',
         align: 'end',
         labels: { usePointStyle: true, boxWidth: 7, padding: 12 },
       },
-      tooltip: { enabled: true },
+      tooltip: {
+        enabled: true,
+        mode: 'index',
+        intersect: false,
+        callbacks: {
+          title: (items) => items[0]?.label ?? '',
+          label: (context) => `${context.dataset.label}: ${context.parsed.y ?? 0} employee-days`,
+        },
+      },
     },
     scales: {
-      x: { grid: { display: false } },
+      x: { stacked: false, grid: { display: false } },
       y: {
+        stacked: false,
         beginAtZero: true,
+        title: { display: true, text: 'Approved employee-days' },
         ticks: { precision: 0 },
         grid: { color: '#e2e8f0' },
       },
