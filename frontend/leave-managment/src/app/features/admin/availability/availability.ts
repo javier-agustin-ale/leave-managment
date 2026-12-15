@@ -1,5 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { finalize } from 'rxjs';
 import {
   AvailabilityStatus,
@@ -8,15 +18,13 @@ import {
   User,
   UserAvailability,
 } from '../../../core/models/models';
-import {
-  CompanySettings,
-  CountryOption,
-  HolidaysService,
-  PublicHoliday,
-  RegionOption,
-} from '../../../core/services/holidays.service';
+import { HolidaysService, PublicHoliday } from '../../../core/services/holidays.service';
+import { LeaveRequestsService } from '../../../core/services/leave-requests.service';
 import { CompanyAvailabilityParams, UsersService } from '../../../core/services/users.service';
-import { formatWorkingDaysLabel } from '../../../shared/utils/working-days.util';
+import {
+  calculateWorkingDays,
+  formatWorkingDaysLabel,
+} from '../../../shared/utils/working-days.util';
 
 type StatusFilter = AvailabilityStatus | 'ALL';
 
@@ -73,6 +81,13 @@ function dateOnlyValue(dateValue: string): string {
   return dateValue.slice(0, 10);
 }
 
+function weekStartDate(dateValue: string): string {
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return toDateValue(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
 function isoWeekNumber(year: number, monthIndex: number, day: number): number {
   const date = new Date(Date.UTC(year, monthIndex, day));
   const weekday = date.getUTCDay() || 7;
@@ -113,8 +128,14 @@ function formatLeaveDateRange(startDate: string, endDate: string): string {
 export class AdminAvailability {
   private readonly usersService = inject(UsersService);
   private readonly holidaysService = inject(HolidaysService);
+  private readonly leaveRequestsService = inject(LeaveRequestsService);
+  private readonly injector = inject(Injector);
   private readonly refreshToken = signal(0);
+  private readonly todayRefreshToken = signal(0);
+  private readonly todayHolidayRefreshToken = signal(0);
   private readonly holidayRefreshToken = signal(0);
+  private readonly shouldScrollToCurrentWeek = signal(true);
+  private readonly calendarViewport = viewChild<ElementRef<HTMLDivElement>>('calendarViewport');
 
   protected readonly selectedMonth = signal(currentMonthValue());
   protected readonly searchTerm = signal('');
@@ -129,34 +150,28 @@ export class AdminAvailability {
   protected readonly publicHolidays = signal<PublicHoliday[]>([]);
   protected readonly isHolidayLoading = signal(true);
   protected readonly holidayError = signal<string | null>(null);
-  protected readonly companySettings = signal<CompanySettings | null>(null);
-  protected readonly isSettingsLoading = signal(true);
-  protected readonly settingsLoadError = signal<string | null>(null);
-  protected readonly isLocationSelectorOpen = signal(false);
-  protected readonly countryOptions = signal<CountryOption[]>([]);
-  protected readonly isCountriesLoading = signal(false);
-  protected readonly countriesError = signal<string | null>(null);
-  protected readonly regionOptions = signal<RegionOption[]>([]);
-  protected readonly isRegionsLoading = signal(false);
-  protected readonly regionsError = signal<string | null>(null);
-  protected readonly countrySearchTerm = signal('');
-  protected readonly draftCountryCode = signal('');
-  protected readonly draftRegionCode = signal('');
-  protected readonly isSavingSettings = signal(false);
-  protected readonly settingsSaveError = signal<string | null>(null);
-  protected readonly settingsSuccessMessage = signal<string | null>(null);
+  protected readonly todayAvailability = signal<UserAvailability[] | null>(null);
+  protected readonly todayLoadError = signal<string | null>(null);
+  protected readonly todayPublicHolidays = signal<PublicHoliday[] | null>(null);
+  protected readonly todayHolidayError = signal<string | null>(null);
+  protected readonly pendingRequestsCount = signal<number | null>(null);
+  protected readonly isPendingRequestsLoading = signal(true);
+  protected readonly pendingRequestsError = signal<string | null>(null);
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
 
   protected readonly selectedYear = computed(() => parseMonth(this.selectedMonth()).year);
-  protected readonly filteredCountryOptions = computed(() => {
-    const searchTerm = this.countrySearchTerm().trim().toLocaleLowerCase();
-    return this.countryOptions().filter(
-      (country) =>
-        !searchTerm ||
-        country.name.toLocaleLowerCase().includes(searchTerm) ||
-        country.countryCode.toLocaleLowerCase().includes(searchTerm),
-    );
+  protected readonly todayDate = computed(() => {
+    const now = new Date();
+    return toDateValue(now.getFullYear(), now.getMonth(), now.getDate());
   });
+  protected readonly todayLabel = computed(() =>
+    new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(`${this.todayDate()}T12:00:00`)),
+  );
   protected readonly holidayByDate = computed(
     () => new Map(this.publicHolidays().map((holiday) => [holiday.date, holiday])),
   );
@@ -218,6 +233,13 @@ export class AdminAvailability {
       endDate,
       ...(status === 'ALL' ? {} : { status }),
       ...(teamLeaderId ? { teamLeaderId } : {}),
+    };
+  });
+  protected readonly todayAvailabilityParams = computed<CompanyAvailabilityParams>(() => {
+    const date = this.todayDate();
+    return {
+      startDate: date,
+      endDate: date,
     };
   });
   protected readonly filteredAvailability = computed<CalendarEmployee[]>(() => {
@@ -293,9 +315,41 @@ export class AdminAvailability {
   protected readonly absentCount = computed(
     () => this.filteredAvailability().filter((person) => person.presenceStatus === 'ABSENT').length,
   );
+  protected readonly activeEmployeesToday = computed(() =>
+    (this.todayAvailability() ?? []).filter(
+      (person) => person.isActive && person.role !== 'ADMINISTRATOR',
+    ),
+  );
+  protected readonly isTodayWorkingDay = computed(() => {
+    const holidays = this.todayPublicHolidays();
+    return (
+      holidays !== null &&
+      calculateWorkingDays(
+        this.todayDate(),
+        this.todayDate(),
+        new Set(holidays.map((holiday) => holiday.date)),
+      ) > 0
+    );
+  });
+  protected readonly isTodayOverviewReady = computed(
+    () => this.todayAvailability() !== null && this.todayPublicHolidays() !== null,
+  );
+  protected readonly presentTodayCount = computed(
+    () => this.activeEmployeesToday().length - this.absentTodayCount(),
+  );
+  protected readonly absentTodayCount = computed(() =>
+    this.isTodayWorkingDay()
+      ? this.activeEmployeesToday().filter((person) => person.presenceStatus === 'ABSENT').length
+      : 0,
+  );
+  protected readonly todayAvailabilityPercentage = computed(() => {
+    const total = this.activeEmployeesToday().length;
+    return total === 0 ? 0 : Math.round((this.presentTodayCount() / total) * 100);
+  });
 
   private readonly availabilityEffect = effect((onCleanup) => {
     const params = this.availabilityParams();
+    this.shouldScrollToCurrentWeek.set(this.selectedMonth() === currentMonthValue());
     this.refreshToken();
     this.isLoading.set(true);
     this.loadError.set(null);
@@ -310,6 +364,53 @@ export class AdminAvailability {
           this.loadError.set(this.getErrorMessage(error));
         },
       });
+
+    onCleanup(() => subscription.unsubscribe());
+  });
+
+  private readonly scrollToCurrentWeekEffect = effect(() => {
+    if (
+      !this.shouldScrollToCurrentWeek() ||
+      this.selectedMonth() !== currentMonthValue() ||
+      this.isLoading() ||
+      this.availability() === null ||
+      this.filteredAvailability().length === 0
+    ) {
+      return;
+    }
+
+    afterNextRender(
+      () => {
+        if (
+          !this.shouldScrollToCurrentWeek() ||
+          this.selectedMonth() !== currentMonthValue() ||
+          this.isLoading() ||
+          this.availability() === null ||
+          this.filteredAvailability().length === 0
+        ) {
+          return;
+        }
+
+        if (this.scrollCalendarToCurrentWeek()) {
+          this.shouldScrollToCurrentWeek.set(false);
+        }
+      },
+      { injector: this.injector },
+    );
+  });
+
+  private readonly todayAvailabilityEffect = effect((onCleanup) => {
+    const params = this.todayAvailabilityParams();
+    this.todayRefreshToken();
+    this.todayLoadError.set(null);
+    this.todayAvailability.set(null);
+
+    const subscription = this.usersService.getCompanyAvailability(params).subscribe({
+      next: (availability) => this.todayAvailability.set(availability),
+      error: (error: unknown) => {
+        this.todayLoadError.set(this.getErrorMessage(error));
+      },
+    });
 
     onCleanup(() => subscription.unsubscribe());
   });
@@ -334,9 +435,34 @@ export class AdminAvailability {
     onCleanup(() => subscription.unsubscribe());
   });
 
+  private readonly todayHolidaysEffect = effect((onCleanup) => {
+    const todayYear = Number(this.todayDate().slice(0, 4));
+    const selectedYear = this.selectedYear();
+
+    if (selectedYear === todayYear) {
+      const isLoading = this.isHolidayLoading();
+      const error = this.holidayError();
+      this.todayPublicHolidays.set(isLoading || error ? null : this.publicHolidays());
+      this.todayHolidayError.set(isLoading ? null : error);
+      return;
+    }
+
+    this.todayHolidayRefreshToken();
+    this.todayPublicHolidays.set(null);
+    this.todayHolidayError.set(null);
+    const subscription = this.holidaysService.getPublicHolidays(todayYear).subscribe({
+      next: (holidays) => this.todayPublicHolidays.set(holidays),
+      error: (error: unknown) => {
+        this.todayHolidayError.set(this.getErrorMessage(error));
+      },
+    });
+
+    onCleanup(() => subscription.unsubscribe());
+  });
+
   constructor() {
     this.loadTeamLeaders();
-    this.loadCompanySettings();
+    this.loadPendingRequestsCount();
   }
 
   protected changeMonth(offset: number): void {
@@ -348,6 +474,7 @@ export class AdminAvailability {
   }
 
   protected goToCurrentMonth(): void {
+    this.shouldScrollToCurrentWeek.set(true);
     this.selectedMonth.set(currentMonthValue());
   }
 
@@ -380,114 +507,28 @@ export class AdminAvailability {
     this.refreshToken.update((token) => token + 1);
   }
 
+  protected refreshTodayAvailability(): void {
+    this.todayRefreshToken.update((token) => token + 1);
+  }
+
+  protected refreshTodayHolidays(): void {
+    if (this.selectedYear() === Number(this.todayDate().slice(0, 4))) {
+      this.refreshPublicHolidays();
+      return;
+    }
+    this.todayHolidayRefreshToken.update((token) => token + 1);
+  }
+
+  protected refreshPendingRequestsCount(): void {
+    this.loadPendingRequestsCount();
+  }
+
   protected refreshTeamLeaders(): void {
     this.loadTeamLeaders();
   }
 
   protected refreshPublicHolidays(): void {
     this.holidayRefreshToken.update((token) => token + 1);
-  }
-
-  protected retryCompanySettings(): void {
-    this.loadCompanySettings();
-  }
-
-  protected openLocationSelector(): void {
-    const settings = this.companySettings();
-    if (!settings || this.isSettingsLoading()) {
-      return;
-    }
-
-    this.draftCountryCode.set(settings.countryCode);
-    this.draftRegionCode.set(settings.regionCode ?? '');
-    this.countrySearchTerm.set('');
-    this.settingsSaveError.set(null);
-    this.countriesError.set(null);
-    this.settingsSuccessMessage.set(null);
-    this.isLocationSelectorOpen.set(true);
-    this.loadCountryOptions();
-    this.loadRegionOptions(settings.countryCode);
-  }
-
-  protected closeLocationSelector(): void {
-    if (!this.isSavingSettings()) {
-      this.isLocationSelectorOpen.set(false);
-      this.settingsSaveError.set(null);
-    }
-  }
-
-  protected setCountrySearchTerm(event: Event): void {
-    const input = event.target;
-    if (input instanceof HTMLInputElement) {
-      this.countrySearchTerm.set(input.value);
-    }
-  }
-
-  protected setDraftCountry(event: Event): void {
-    const select = event.target;
-    if (select instanceof HTMLSelectElement) {
-      this.draftCountryCode.set(select.value);
-      this.draftRegionCode.set('');
-      this.regionsError.set(null);
-      this.loadRegionOptions(select.value);
-    }
-  }
-
-  protected setDraftRegion(event: Event): void {
-    const select = event.target;
-    if (select instanceof HTMLSelectElement) {
-      this.draftRegionCode.set(select.value);
-    }
-  }
-
-  protected saveCompanyLocation(): void {
-    const country = this.countryOptions().find(
-      (option) => option.countryCode === this.draftCountryCode(),
-    );
-    if (
-      !country ||
-      this.isSavingSettings() ||
-      this.isCountriesLoading() ||
-      this.isRegionsLoading()
-    ) {
-      return;
-    }
-
-    this.settingsSaveError.set(null);
-    this.isSavingSettings.set(true);
-    this.holidaysService
-      .updateSettings({
-        countryCode: country.countryCode,
-        countryName: country.name,
-        regionCode: this.draftRegionCode() || null,
-      })
-      .pipe(finalize(() => this.isSavingSettings.set(false)))
-      .subscribe({
-        next: (settings) => {
-          this.companySettings.set(settings);
-          this.isLocationSelectorOpen.set(false);
-          this.settingsSuccessMessage.set('Company holiday location updated.');
-          this.loadRegionOptions(settings.countryCode);
-          this.refreshPublicHolidays();
-        },
-        error: (error: unknown) => {
-          this.settingsSaveError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
-  protected dismissSettingsSuccessMessage(): void {
-    this.settingsSuccessMessage.set(null);
-  }
-
-  protected activeRegionName(): string | null {
-    const regionCode = this.companySettings()?.regionCode;
-    if (!regionCode) {
-      return null;
-    }
-    return (
-      this.regionOptions().find((region) => region.regionCode === regionCode)?.name ?? regionCode
-    );
   }
 
   protected roleLabel(role: User['role']): string {
@@ -580,6 +621,33 @@ export class AdminAvailability {
     return `minmax(14rem, 15rem) repeat(${this.calendarDays().length}, minmax(2.75rem, 1fr))`;
   }
 
+  private scrollCalendarToCurrentWeek(): boolean {
+    const viewport = this.calendarViewport()?.nativeElement;
+    const days = this.calendarDays();
+    const targetDate =
+      days.find((day) => day.date === weekStartDate(this.todayDate()))?.date ?? days[0]?.date;
+    if (!viewport || !targetDate) {
+      return false;
+    }
+
+    const employeeHeader = viewport.querySelector<HTMLElement>('[role="columnheader"]');
+    const targetHeader = viewport.querySelector<HTMLElement>(
+      `[data-calendar-date="${targetDate}"]`,
+    );
+    if (!employeeHeader || !targetHeader) {
+      return false;
+    }
+
+    const viewportLeft = viewport.getBoundingClientRect().left + viewport.clientLeft;
+    const desiredScrollLeft =
+      viewport.scrollLeft +
+      targetHeader.getBoundingClientRect().left -
+      viewportLeft -
+      employeeHeader.getBoundingClientRect().width;
+    viewport.scrollLeft = Math.max(0, desiredScrollLeft);
+    return true;
+  }
+
   protected userInitials(fullName: string): string {
     return (
       fullName
@@ -621,52 +689,6 @@ export class AdminAvailability {
     return `${base} border-slate-600 bg-slate-700 text-white`;
   }
 
-  private loadCompanySettings(): void {
-    this.isSettingsLoading.set(true);
-    this.settingsLoadError.set(null);
-    this.holidaysService
-      .getSettings()
-      .pipe(finalize(() => this.isSettingsLoading.set(false)))
-      .subscribe({
-        next: (settings) => {
-          this.companySettings.set(settings);
-          this.loadRegionOptions(settings.countryCode);
-        },
-        error: (error: unknown) => {
-          this.settingsLoadError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
-  private loadCountryOptions(): void {
-    this.isCountriesLoading.set(true);
-    this.countriesError.set(null);
-    this.holidaysService
-      .getAvailableCountries()
-      .pipe(finalize(() => this.isCountriesLoading.set(false)))
-      .subscribe({
-        next: (countries) => this.countryOptions.set(countries),
-        error: (error: unknown) => {
-          this.countriesError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
-  private loadRegionOptions(countryCode: string): void {
-    this.isRegionsLoading.set(true);
-    this.regionsError.set(null);
-    this.holidaysService
-      .getAvailableRegions(countryCode)
-      .pipe(finalize(() => this.isRegionsLoading.set(false)))
-      .subscribe({
-        next: (regions) => this.regionOptions.set(regions),
-        error: (error: unknown) => {
-          this.regionOptions.set([]);
-          this.regionsError.set(this.getErrorMessage(error));
-        },
-      });
-  }
-
   private loadTeamLeaders(): void {
     this.isTeamLeadersLoading.set(true);
     this.teamLeadersError.set(null);
@@ -683,6 +705,21 @@ export class AdminAvailability {
         },
         error: (error: unknown) => {
           this.teamLeadersError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  private loadPendingRequestsCount(): void {
+    this.isPendingRequestsLoading.set(true);
+    this.pendingRequestsCount.set(null);
+    this.pendingRequestsError.set(null);
+    this.leaveRequestsService
+      .getPendingRequestCount()
+      .pipe(finalize(() => this.isPendingRequestsLoading.set(false)))
+      .subscribe({
+        next: (count) => this.pendingRequestsCount.set(count),
+        error: (error: unknown) => {
+          this.pendingRequestsError.set(this.getErrorMessage(error));
         },
       });
   }

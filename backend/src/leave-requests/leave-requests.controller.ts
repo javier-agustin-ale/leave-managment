@@ -113,6 +113,14 @@ export class LeaveRequestsController {
     );
   }
 
+  @Get('pending-count')
+  @Roles(Role.ADMINISTRATOR)
+  @ApiOperation({ summary: 'Count pending leave requests for the company' })
+  @ApiOkResponse({ description: 'Number of leave requests awaiting approval' })
+  countPendingRequests(@CurrentUser() user: AuthenticatedUser): Promise<number> {
+    return this.leaveRequestsService.countPendingRequests(user.companyId);
+  }
+
   @Get('admin-pending')
   @Roles(Role.ADMINISTRATOR)
   @ApiOperation({

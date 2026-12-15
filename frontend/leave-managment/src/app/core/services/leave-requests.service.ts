@@ -62,6 +62,10 @@ export class LeaveRequestsService {
     return this.http.get<LeaveRequest[]>(`${this.endpoint}/admin-pending`);
   }
 
+  getPendingRequestCount(): Observable<number> {
+    return this.http.get<number>(`${this.endpoint}/pending-count`);
+  }
+
   reviewRequest(
     id: string,
     payload: { status: 'APPROVED' | 'REJECTED'; reviewerComment?: string },

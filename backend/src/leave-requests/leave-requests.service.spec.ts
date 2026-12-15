@@ -9,6 +9,7 @@ describe('LeaveRequestsService', () => {
   const companyId = 'company-id';
   const findUnique = vi.fn();
   const findMany = vi.fn();
+  const count = vi.fn();
   const getPublicHolidays = vi.fn();
   const emit = vi.fn();
   let service: LeaveRequestsService;
@@ -19,6 +20,7 @@ describe('LeaveRequestsService', () => {
     service = new LeaveRequestsService(
       {
         user: { findUnique, findMany },
+        leaveRequest: { count },
       } as unknown as PrismaService,
       {
         getPublicHolidays,
@@ -108,6 +110,15 @@ describe('LeaveRequestsService', () => {
           }),
         }),
       }),
+    });
+  });
+
+  it('counts pending requests within the current company', async () => {
+    count.mockResolvedValue(3);
+
+    await expect(service.countPendingRequests(companyId)).resolves.toBe(3);
+    expect(count).toHaveBeenCalledWith({
+      where: { companyId, status: 'PENDING' },
     });
   });
 
