@@ -9,8 +9,12 @@ import {
   UserAvailability,
 } from '../../../core/models/models';
 import { HolidaysService, PublicHoliday } from '../../../core/services/holidays.service';
+import { LeaveRequestsService } from '../../../core/services/leave-requests.service';
 import { CompanyAvailabilityParams, UsersService } from '../../../core/services/users.service';
-import { formatWorkingDaysLabel } from '../../../shared/utils/working-days.util';
+import {
+  calculateWorkingDays,
+  formatWorkingDaysLabel,
+} from '../../../shared/utils/working-days.util';
 
 type StatusFilter = AvailabilityStatus | 'ALL';
 
@@ -107,8 +111,10 @@ function formatLeaveDateRange(startDate: string, endDate: string): string {
 export class AdminAvailability {
   private readonly usersService = inject(UsersService);
   private readonly holidaysService = inject(HolidaysService);
+  private readonly leaveRequestsService = inject(LeaveRequestsService);
   private readonly refreshToken = signal(0);
   private readonly todayRefreshToken = signal(0);
+  private readonly todayHolidayRefreshToken = signal(0);
   private readonly holidayRefreshToken = signal(0);
 
   protected readonly selectedMonth = signal(currentMonthValue());
@@ -125,8 +131,12 @@ export class AdminAvailability {
   protected readonly isHolidayLoading = signal(true);
   protected readonly holidayError = signal<string | null>(null);
   protected readonly todayAvailability = signal<UserAvailability[] | null>(null);
-  protected readonly isTodayLoading = signal(true);
   protected readonly todayLoadError = signal<string | null>(null);
+  protected readonly todayPublicHolidays = signal<PublicHoliday[] | null>(null);
+  protected readonly todayHolidayError = signal<string | null>(null);
+  protected readonly pendingRequestsCount = signal<number | null>(null);
+  protected readonly isPendingRequestsLoading = signal(true);
+  protected readonly pendingRequestsError = signal<string | null>(null);
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
 
   protected readonly selectedYear = computed(() => parseMonth(this.selectedMonth()).year);
@@ -207,13 +217,9 @@ export class AdminAvailability {
   });
   protected readonly todayAvailabilityParams = computed<CompanyAvailabilityParams>(() => {
     const date = this.todayDate();
-    const status = this.statusFilter();
-    const teamLeaderId = this.teamLeaderFilter();
     return {
       startDate: date,
       endDate: date,
-      ...(status === 'ALL' ? {} : { status }),
-      ...(teamLeaderId ? { teamLeaderId } : {}),
     };
   });
   protected readonly filteredAvailability = computed<CalendarEmployee[]>(() => {
@@ -289,22 +295,38 @@ export class AdminAvailability {
   protected readonly absentCount = computed(
     () => this.filteredAvailability().filter((person) => person.presenceStatus === 'ABSENT').length,
   );
-  protected readonly filteredTodayAvailability = computed(() => {
-    const searchTerm = this.searchTerm().trim().toLocaleLowerCase();
-    return (this.todayAvailability() ?? []).filter((person) =>
-      person.fullName.toLocaleLowerCase().includes(searchTerm),
+  protected readonly activeEmployeesToday = computed(() =>
+    (this.todayAvailability() ?? []).filter(
+      (person) => person.isActive && person.role !== 'ADMINISTRATOR',
+    ),
+  );
+  protected readonly isTodayWorkingDay = computed(() => {
+    const holidays = this.todayPublicHolidays();
+    return (
+      holidays !== null &&
+      calculateWorkingDays(
+        this.todayDate(),
+        this.todayDate(),
+        new Set(holidays.map((holiday) => holiday.date)),
+      ) > 0
     );
   });
+  protected readonly isTodayOverviewReady = computed(
+    () => this.todayAvailability() !== null && this.todayPublicHolidays() !== null,
+  );
   protected readonly presentTodayCount = computed(
-    () =>
-      this.filteredTodayAvailability().filter((person) => person.presenceStatus === 'PRESENT')
-        .length,
+    () => this.activeEmployeesToday().length - this.absentTodayCount(),
   );
   protected readonly absentTodayCount = computed(
     () =>
-      this.filteredTodayAvailability().filter((person) => person.presenceStatus === 'ABSENT')
-        .length,
+      this.isTodayWorkingDay()
+        ? this.activeEmployeesToday().filter((person) => person.presenceStatus === 'ABSENT').length
+        : 0,
   );
+  protected readonly todayAvailabilityPercentage = computed(() => {
+    const total = this.activeEmployeesToday().length;
+    return total === 0 ? 0 : Math.round((this.presentTodayCount() / total) * 100);
+  });
 
   private readonly availabilityEffect = effect((onCleanup) => {
     const params = this.availabilityParams();
@@ -329,13 +351,11 @@ export class AdminAvailability {
   private readonly todayAvailabilityEffect = effect((onCleanup) => {
     const params = this.todayAvailabilityParams();
     this.todayRefreshToken();
-    this.isTodayLoading.set(true);
     this.todayLoadError.set(null);
     this.todayAvailability.set(null);
 
     const subscription = this.usersService
       .getCompanyAvailability(params)
-      .pipe(finalize(() => this.isTodayLoading.set(false)))
       .subscribe({
         next: (availability) => this.todayAvailability.set(availability),
         error: (error: unknown) => {
@@ -366,8 +386,34 @@ export class AdminAvailability {
     onCleanup(() => subscription.unsubscribe());
   });
 
+  private readonly todayHolidaysEffect = effect((onCleanup) => {
+    const todayYear = Number(this.todayDate().slice(0, 4));
+    const selectedYear = this.selectedYear();
+
+    if (selectedYear === todayYear) {
+      const isLoading = this.isHolidayLoading();
+      const error = this.holidayError();
+      this.todayPublicHolidays.set(isLoading || error ? null : this.publicHolidays());
+      this.todayHolidayError.set(isLoading ? null : error);
+      return;
+    }
+
+    this.todayHolidayRefreshToken();
+    this.todayPublicHolidays.set(null);
+    this.todayHolidayError.set(null);
+    const subscription = this.holidaysService.getPublicHolidays(todayYear).subscribe({
+      next: (holidays) => this.todayPublicHolidays.set(holidays),
+      error: (error: unknown) => {
+        this.todayHolidayError.set(this.getErrorMessage(error));
+      },
+    });
+
+    onCleanup(() => subscription.unsubscribe());
+  });
+
   constructor() {
     this.loadTeamLeaders();
+    this.loadPendingRequestsCount();
   }
 
   protected changeMonth(offset: number): void {
@@ -413,6 +459,18 @@ export class AdminAvailability {
 
   protected refreshTodayAvailability(): void {
     this.todayRefreshToken.update((token) => token + 1);
+  }
+
+  protected refreshTodayHolidays(): void {
+    if (this.selectedYear() === Number(this.todayDate().slice(0, 4))) {
+      this.refreshPublicHolidays();
+      return;
+    }
+    this.todayHolidayRefreshToken.update((token) => token + 1);
+  }
+
+  protected refreshPendingRequestsCount(): void {
+    this.loadPendingRequestsCount();
   }
 
   protected refreshTeamLeaders(): void {
@@ -570,6 +628,21 @@ export class AdminAvailability {
         },
         error: (error: unknown) => {
           this.teamLeadersError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  private loadPendingRequestsCount(): void {
+    this.isPendingRequestsLoading.set(true);
+    this.pendingRequestsCount.set(null);
+    this.pendingRequestsError.set(null);
+    this.leaveRequestsService
+      .getPendingRequestCount()
+      .pipe(finalize(() => this.isPendingRequestsLoading.set(false)))
+      .subscribe({
+        next: (count) => this.pendingRequestsCount.set(count),
+        error: (error: unknown) => {
+          this.pendingRequestsError.set(this.getErrorMessage(error));
         },
       });
   }

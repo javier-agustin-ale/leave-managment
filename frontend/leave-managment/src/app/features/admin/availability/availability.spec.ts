@@ -1,12 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../../environments/environment';
 import { User, UserAvailability } from '../../../core/models/models';
 import { AdminAvailability } from './availability';
 
 const holidaysEndpoint = `${environment.apiUrl}/holidays`;
+const leaveRequestsEndpoint = `${environment.apiUrl}/leave-requests`;
 
 function monthBounds(date: Date): { startDate: string; endDate: string } {
   const year = date.getFullYear();
@@ -24,11 +25,15 @@ function summaryValues(summary: HTMLElement): string[] {
   );
 }
 
-function flushInitialHolidayCalls(
+function flushInitialPageRequests(
   controller: HttpTestingController,
   holidays: unknown[] = [],
+  pendingRequests = 0,
 ): void {
   controller.expectOne(`${holidaysEndpoint}?year=${new Date().getFullYear()}`).flush(holidays);
+  controller
+    .expectOne(`${leaveRequestsEndpoint}/pending-count`)
+    .flush(pendingRequests);
 }
 
 function flushTodayAvailabilityCall(
@@ -116,6 +121,7 @@ describe('AdminAvailability', () => {
 
   afterEach(() => {
     httpTestingController.verify();
+    vi.useRealTimers();
   });
 
   it('fetches exact month bounds and re-fetches when month and API filters change', () => {
@@ -135,7 +141,7 @@ describe('AdminAvailability', () => {
       fixture.nativeElement.querySelector('[aria-label="Loading company availability"]'),
     ).not.toBeNull();
 
-    flushInitialHolidayCalls(httpTestingController);
+    flushInitialPageRequests(httpTestingController);
     flushTodayAvailabilityCall(httpTestingController, endpoint);
     httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
     initialRequest.flush([
@@ -166,6 +172,7 @@ describe('AdminAvailability', () => {
       Number(previousBounds.startDate.slice(0, 4)) !== Number(currentMonth.startDate.slice(0, 4))
     ) {
       flushHolidayYear(httpTestingController, Number(previousBounds.startDate.slice(0, 4)));
+      flushHolidayYear(httpTestingController, Number(currentMonth.startDate.slice(0, 4)));
     }
     monthRequest.flush([]);
     fixture.detectChanges();
@@ -200,6 +207,7 @@ describe('AdminAvailability', () => {
       Number(previousBounds.startDate.slice(0, 4)) !== Number(currentMonth.startDate.slice(0, 4))
     ) {
       flushHolidayYear(httpTestingController, Number(previousBounds.startDate.slice(0, 4)));
+      flushHolidayYear(httpTestingController, Number(currentMonth.startDate.slice(0, 4)));
     }
     fixture.detectChanges();
     todayButton.click();
@@ -224,9 +232,6 @@ describe('AdminAvailability', () => {
     ).find((button) => button.textContent?.includes('Absent')) as HTMLButtonElement;
     absentFilter.click();
     fixture.detectChanges();
-    const todayStatusRequest = expectTodayAvailabilityRequest(httpTestingController, endpoint);
-    expect(todayStatusRequest.request.params.get('status')).toBe('ABSENT');
-    todayStatusRequest.flush([]);
     const statusRequest = httpTestingController.expectOne(
       (request) =>
         request.url === `${endpoint}/availability` &&
@@ -242,10 +247,6 @@ describe('AdminAvailability', () => {
     teamLeader.value = activeTeamLeader.id;
     teamLeader.dispatchEvent(new Event('change', { bubbles: true }));
     fixture.detectChanges();
-    const todayTeamRequest = expectTodayAvailabilityRequest(httpTestingController, endpoint);
-    expect(todayTeamRequest.request.params.get('teamLeaderId')).toBe(activeTeamLeader.id);
-    expect(todayTeamRequest.request.params.get('status')).toBe('ABSENT');
-    todayTeamRequest.flush([]);
     const teamRequest = httpTestingController.expectOne(
       (request) =>
         request.url === `${endpoint}/availability` &&
@@ -261,10 +262,6 @@ describe('AdminAvailability', () => {
     ).find((button) => button.textContent?.includes('Reset Filters')) as HTMLButtonElement;
     resetButton.click();
     fixture.detectChanges();
-    const todayResetRequest = expectTodayAvailabilityRequest(httpTestingController, endpoint);
-    expect(todayResetRequest.request.params.has('status')).toBe(false);
-    expect(todayResetRequest.request.params.has('teamLeaderId')).toBe(false);
-    todayResetRequest.flush([]);
     const resetRequest = httpTestingController.expectOne(
       (request) =>
         request.url === `${endpoint}/availability` &&
@@ -282,7 +279,7 @@ describe('AdminAvailability', () => {
     fixture.detectChanges();
     const now = new Date();
     const holidayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-    flushInitialHolidayCalls(httpTestingController, [
+    flushInitialPageRequests(httpTestingController, [
       {
         date: holidayDate,
         localName: 'Holiday local name',
@@ -357,18 +354,25 @@ describe('AdminAvailability', () => {
   });
 
   it('shows today-specific counts and applies employee search to the daily overview', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T10:00:00.000Z'));
     const fixture = TestBed.createComponent(AdminAvailability);
     fixture.detectChanges();
-    flushInitialHolidayCalls(httpTestingController);
+    flushInitialPageRequests(httpTestingController, [], 3);
 
     const todayRequest = expectTodayAvailabilityRequest(httpTestingController, endpoint);
     expect(todayRequest.request.params.get('startDate')).toBe(
       todayRequest.request.params.get('endDate'),
     );
     expect(todayRequest.request.params.has('status')).toBe(false);
+    expect(todayRequest.request.params.has('teamLeaderId')).toBe(false);
     todayRequest.flush([
       makeAvailability('present-id', 'Jordan Present', 'PRESENT'),
       makeAvailability('absent-id', 'Morgan Absent', 'ABSENT'),
+      {
+        ...makeAvailability('admin-id', 'Company Admin', 'PRESENT'),
+        role: 'ADMINISTRATOR',
+      },
     ]);
     httpTestingController
       .expectOne(
@@ -387,20 +391,110 @@ describe('AdminAvailability', () => {
       Array.from(overview.querySelectorAll('article')).map(
         (card) => card.querySelector('p.mt-2')?.textContent?.trim() ?? '',
       );
-    expect(overviewValues()).toEqual(['2', '1', '1']);
+    expect(overviewValues()).toEqual(['2', '1', '1', '3']);
 
     const search = fixture.nativeElement.querySelector('#availability-search') as HTMLInputElement;
     search.value = 'morgan';
     search.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
-    expect(overviewValues()).toEqual(['1', '0', '1']);
+    expect(overviewValues()).toEqual(['2', '1', '1', '3']);
+    expect(
+      fixture.nativeElement
+        .querySelector('[aria-label="Employee availability today"]')
+        .getAttribute('aria-valuenow'),
+    ).toBe('50');
     httpTestingController.expectNone((request) => request.url === `${endpoint}/availability`);
+  });
+
+  it('does not count approved leave as an absence on a non-working day', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T10:00:00.000Z'));
+    const fixture = TestBed.createComponent(AdminAvailability);
+    fixture.detectChanges();
+    flushInitialPageRequests(httpTestingController);
+
+    expectTodayAvailabilityRequest(httpTestingController, endpoint).flush([
+      makeAvailability('absent-id', 'Morgan Absent', 'ABSENT'),
+    ]);
+    httpTestingController
+      .expectOne(
+        (request) =>
+          request.url === `${endpoint}/availability` &&
+          request.params.get('startDate') !== request.params.get('endDate'),
+      )
+      .flush([]);
+    httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
+    fixture.detectChanges();
+
+    const overview = fixture.nativeElement.querySelector(
+      '[aria-label="Today\'s availability overview"]',
+    ) as HTMLElement;
+    const values = Array.from(overview.querySelectorAll('article')).map(
+      (card) => card.querySelector('p.mt-2')?.textContent?.trim() ?? '',
+    );
+    expect(values).toEqual(['1', '1', '0', '0']);
+    expect(
+      fixture.nativeElement
+        .querySelector('[aria-label="Employee availability today"]')
+        .getAttribute('aria-valuenow'),
+    ).toBe('100');
+  });
+
+  it('keeps the daily overview on today when navigating to a different calendar year', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-15T10:00:00.000Z'));
+    const fixture = TestBed.createComponent(AdminAvailability);
+    fixture.detectChanges();
+    flushInitialPageRequests(httpTestingController);
+    flushTodayAvailabilityCall(httpTestingController, endpoint, [
+      makeAvailability('present-id', 'Jordan Present', 'PRESENT'),
+    ]);
+    httpTestingController
+      .expectOne(
+        (request) =>
+          request.url === `${endpoint}/availability` &&
+          request.params.get('startDate') === '2026-01-01',
+      )
+      .flush([]);
+    httpTestingController.expectOne(endpoint).flush([activeTeamLeader]);
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('[aria-label="Previous month"]').click();
+    fixture.detectChanges();
+    flushHolidayYear(httpTestingController, 2025);
+    flushHolidayYear(httpTestingController, 2026);
+    httpTestingController
+      .expectOne(
+        (request) =>
+          request.url === `${endpoint}/availability` &&
+          request.params.get('startDate') === '2025-12-01',
+      )
+      .flush([]);
+    fixture.detectChanges();
+
+    const overview = fixture.nativeElement.querySelector(
+      '[aria-label="Today\'s availability overview"]',
+    ) as HTMLElement;
+    expect(overview.textContent).toContain('January 15, 2026');
+    expect(overview.querySelectorAll('article')[0].textContent).toContain('1');
+    expect(overview.querySelectorAll('article')[1].textContent).toContain('1');
+    expect(overview.querySelectorAll('article')[2].textContent).toContain('0');
+    expect(
+      fixture.nativeElement
+        .querySelector('[aria-label="Employee availability today"]')
+        .getAttribute('aria-valuenow'),
+    ).toBe('100');
+    httpTestingController.expectNone(
+      (request) =>
+        request.url === `${endpoint}/availability` &&
+        request.params.get('startDate') === '2026-01-15',
+    );
   });
 
   it('renders half-day leave endpoints and labels the fractional working-day total', () => {
     const fixture = TestBed.createComponent(AdminAvailability);
     fixture.detectChanges();
-    flushInitialHolidayCalls(httpTestingController);
+    flushInitialPageRequests(httpTestingController);
     flushTodayAvailabilityCall(httpTestingController, endpoint);
     const person = makeAvailability('half-day-id', 'Morgan Halfday', 'ABSENT');
     const leave = person.leaveRequests.at(0);
@@ -432,7 +526,7 @@ describe('AdminAvailability', () => {
   it('shows an empty state when no employees match the active filters', () => {
     const fixture = TestBed.createComponent(AdminAvailability);
     fixture.detectChanges();
-    flushInitialHolidayCalls(httpTestingController);
+    flushInitialPageRequests(httpTestingController);
     flushTodayAvailabilityCall(httpTestingController, endpoint);
     httpTestingController
       .expectOne((request) => request.url === `${endpoint}/availability`)
@@ -443,5 +537,10 @@ describe('AdminAvailability', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="No matching employees"]').textContent,
     ).toContain('No employees match these filters');
+    expect(
+      fixture.nativeElement
+        .querySelector('[aria-label="Employee availability today"]')
+        .getAttribute('aria-valuenow'),
+    ).toBe('0');
   });
 });

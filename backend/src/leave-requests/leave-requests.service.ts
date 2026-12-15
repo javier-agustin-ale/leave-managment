@@ -467,6 +467,12 @@ export class LeaveRequestsService {
     });
   }
 
+  countPendingRequests(companyId: string): Promise<number> {
+    return this.prisma.leaveRequest.count({
+      where: { companyId, status: LeaveStatus.PENDING },
+    });
+  }
+
   async reviewLeaveRequest(
     companyId: string,
     requestId: string,
