@@ -15,7 +15,7 @@
     "@angular/compiler": "^22.0.0",
     "@angular/core": "^22.0.0",
     "@angular/forms": "^22.0.0",
-    "@angular/platform-browser": "^22.0.0",
+    "@angular/platform-browser": "^22.3.3",
     "@angular/router": "^22.0.0",
     "chart.js": "^4.6.3",
     "ng2-charts": "^11.0.0",
