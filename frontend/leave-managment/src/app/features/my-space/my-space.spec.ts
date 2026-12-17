@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../environments/environment';
 import { LeaveBalances, LeaveRequest, LeaveStatus } from '../../core/models/models';
 import { MySpace } from './my-space';
@@ -168,6 +168,51 @@ describe('MySpace request calendar', () => {
     expect(summary.textContent).toContain('working day');
     expect(summary.textContent).toContain('Weekends and public holidays are never counted');
     expect(submitButton(fixture).disabled).toBe(false);
+  });
+
+  it('displays selected date-only values without shifting them in UTC+ time zones', () => {
+    vi.stubEnv('TZ', 'Europe/Madrid');
+    try {
+      const fixture = createPage();
+      openRequestModal(fixture);
+      loadHolidays(currentYear);
+
+      const startDate = firstMondayOfCurrentMonth();
+      const endDate = addDays(startDate, 1);
+      clickDate(fixture, startDate);
+      clickDate(fixture, endDate);
+
+      const formatDateLabel = (date: string): string => {
+        const utcDate = new Date(`${date}T00:00:00.000Z`);
+        const weekday = new Intl.DateTimeFormat('en-US', {
+          weekday: 'short',
+          timeZone: 'UTC',
+        }).format(utcDate);
+        const day = new Intl.DateTimeFormat('en-US', {
+          day: 'numeric',
+          timeZone: 'UTC',
+        }).format(utcDate);
+        const month = new Intl.DateTimeFormat('en-US', {
+          month: 'short',
+          timeZone: 'UTC',
+        }).format(utcDate);
+        return `${weekday}, ${day} ${month}`;
+      };
+      const summary = fixture.nativeElement.querySelector(
+        '.border-violet-100.bg-violet-50',
+      ) as HTMLElement;
+      const legends = Array.from(
+        fixture.nativeElement.querySelectorAll('legend') as NodeListOf<HTMLElement>,
+      ).map((legend) => legend.textContent?.replace(/\s+/g, ' ').trim());
+
+      expect(summary.textContent).toContain(
+        `${formatDateLabel(startDate)} → ${formatDateLabel(endDate)}`,
+      );
+      expect(legends).toContain(`First day · ${formatDateLabel(startDate)}`);
+      expect(legends).toContain(`Last day · ${formatDateLabel(endDate)}`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('shows annual entitlement balances and prevents requests beyond available days', () => {

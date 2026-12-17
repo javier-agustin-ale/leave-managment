@@ -729,10 +729,15 @@
               @if (hasValidDateRange()) {
                 <p class="text-xs font-medium text-slate-500">
                   @if (requestDraft().startDate === requestDraft().endDate) {
-                    {{ requestDraft().startDate | date: 'EEE, d MMM' : 'UTC' }}
+                    {{
+                      dateOnlyTimestamp(requestDraft().startDate) | date: 'EEE, d MMM' : 'UTC'
+                    }}
                   } @else {
-                    {{ requestDraft().startDate | date: 'EEE, d MMM' : 'UTC' }}
-                    → {{ requestDraft().endDate | date: 'EEE, d MMM' : 'UTC' }}
+                    {{
+                      dateOnlyTimestamp(requestDraft().startDate) | date: 'EEE, d MMM' : 'UTC'
+                    }}
+                    →
+                    {{ dateOnlyTimestamp(requestDraft().endDate) | date: 'EEE, d MMM' : 'UTC' }}
                   }
                 </p>
                 <div class="mt-1 flex items-baseline gap-2">
@@ -834,7 +839,10 @@
               } @else {
                 <fieldset>
                   <legend class="mb-1.5 text-xs font-semibold text-slate-600">
-                    First day · {{ requestDraft().startDate | date: 'EEE, d MMM' : 'UTC' }}
+                    First day ·
+                    {{
+                      dateOnlyTimestamp(requestDraft().startDate) | date: 'EEE, d MMM' : 'UTC'
+                    }}
                   </legend>
                   <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
                     <button
@@ -869,7 +877,8 @@
                 </fieldset>
                 <fieldset>
                   <legend class="mb-1.5 text-xs font-semibold text-slate-600">
-                    Last day · {{ requestDraft().endDate | date: 'EEE, d MMM' : 'UTC' }}
+                    Last day ·
+                    {{ dateOnlyTimestamp(requestDraft().endDate) | date: 'EEE, d MMM' : 'UTC' }}
                   </legend>
                   <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
                     <button
