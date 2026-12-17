@@ -207,6 +207,10 @@ jobs:
         working-directory: backend
         run: npx prisma migrate deploy
 
+      - name: Seed database
+        working-directory: backend
+        run: npm run db:seed
+
       - name: Install frontend dependencies
         working-directory: frontend/leave-managment
         run: npm ci
