@@ -38,4 +38,45 @@ test.describe('Login page', () => {
 
     await expect(page.getByRole('button', { name: 'Request Leave' }).first()).toBeVisible();
   });
+
+  test('displays an error when login credentials are invalid', async ({ page }) => {
+    await page.goto('/login');
+
+    await page.getByLabel('Work email').fill('employee1@company.com');
+    await page.getByLabel('Password').fill('WrongPassword123!');
+
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    // Verify the error message
+    await expect(
+      page.getByText('That email and password don’t match. Please try again.'),
+    ).toBeVisible();
+
+    // Verify the user remains on the login page
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('shows validation errors when submitting an empty form', async ({ page }) => {
+    await page.goto('/login');
+
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page.getByText('Enter your email address.')).toBeVisible();
+    await expect(page.getByText('Enter your password.')).toBeVisible();
+
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('shows a validation error when the email format is invalid', async ({ page }) => {
+    await page.goto('/login');
+
+    await page.getByLabel('Work email').fill('invalid-email');
+    await page.getByLabel('Password').fill('Employee123!');
+
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page.getByText('Enter a valid email address.')).toBeVisible();
+
+    await expect(page).toHaveURL(/\/login$/);
+  });
 });
