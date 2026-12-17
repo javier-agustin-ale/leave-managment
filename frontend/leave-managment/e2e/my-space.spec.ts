@@ -120,4 +120,81 @@ test.describe('My Space Section', () => {
 
     await expect(dialog).not.toBeVisible();
   });
+
+  test('navigates to the next calendar month', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
+
+    await page.getByRole('button', { name: 'Request Leave' }).first().click();
+
+    const dialog = page.getByRole('dialog');
+
+    const calendar = dialog.getByRole('region', {
+      name: 'Choose leave dates',
+    });
+
+    const initialHeading = await calendar.getByRole('heading').textContent();
+
+    await calendar.getByRole('button', { name: 'Next month' }).click();
+
+    await expect(calendar.getByRole('heading')).not.toHaveText(initialHeading ?? '');
+  });
+
+  test('excludes weekends from working-day calculations', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
+
+    await page.getByRole('button', { name: 'Request Leave' }).first().click();
+
+    const dialog = page.getByRole('dialog');
+
+    await dialog.locator('[data-date="2026-06-13"]').click();
+    await dialog.locator('[data-date="2026-06-15"]').click();
+
+    await expect(dialog.getByRole('button', { name: 'Request 1 day' })).toBeEnabled();
+  });
+
+  test('clears the selected date range', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
+
+    await page.getByRole('button', { name: 'Request Leave' }).first().click();
+
+    const dialog = page.getByRole('dialog');
+
+    await dialog.locator('[data-date="2026-06-15"]').click();
+    await dialog.locator('[data-date="2026-06-19"]').click();
+
+    await dialog.getByRole('button', { name: 'Clear dates' }).click();
+
+    await expect(dialog.getByText('Choose dates')).toBeVisible();
+
+    await expect(dialog.getByRole('button', { name: 'Request 0 days' })).toBeDisabled();
+  });
+
+  test('disables submission when the selected range contains no working days', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
+
+    await page.getByRole('button', { name: 'Request Leave' }).first().click();
+
+    const dialog = page.getByRole('dialog');
+
+    await dialog.locator('[data-date="2026-06-13"]').click();
+    await dialog.locator('[data-date="2026-06-14"]').click();
+
+    await expect(dialog.getByRole('button', { name: 'Request 0 days' })).toBeDisabled();
+  });
+
+  test('selects a multi-day leave with half-day boundaries', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
+
+    await page.getByRole('button', { name: 'Request Leave' }).first().click();
+
+    const dialog = page.getByRole('dialog');
+
+    await dialog.locator('[data-date="2026-06-15"]').click();
+    await dialog.locator('[data-date="2026-06-19"]').click();
+
+    await dialog.locator('[data-half-day="start-afternoon"]').click();
+    await dialog.locator('[data-half-day="end-morning"]').click();
+
+    await expect(dialog.getByRole('button', { name: 'Request 4 days' })).toBeEnabled();
+  });
 });
