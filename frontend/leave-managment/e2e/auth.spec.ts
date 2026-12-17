@@ -79,4 +79,30 @@ test.describe('Login page', () => {
 
     await expect(page).toHaveURL(/\/login$/);
   });
+
+  test('redirects unauthenticated users to the login page', async ({ page }) => {
+    await page.goto('/my-space');
+
+    await expect(page).toHaveURL(/\/login(?:\?.*)?$/);
+
+    await expect(page.getByRole('heading', { name: 'Sign in to your account' })).toBeVisible();
+  });
+
+  test('keeps the user authenticated after refreshing the page', async ({ page }) => {
+    await page.goto('/login');
+
+    await page.getByLabel('Work email').fill('employee1@company.com');
+    await page.getByLabel('Password').fill('Employee123!');
+
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page).toHaveURL(/\/my-space$/);
+
+    // Simulate a browser refresh
+    await page.reload();
+
+    await expect(page.getByRole('heading', { name: 'My Space' })).toBeVisible();
+
+    await expect(page).toHaveURL(/\/my-space$/);
+  });
 });
