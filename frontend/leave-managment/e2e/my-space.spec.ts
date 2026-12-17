@@ -1,14 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { loginAs } from './helpers/auth';
 
 test.describe('My Space Section', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-
-    await page.getByLabel('Work email').fill('employee1@company.com');
-    await page.getByLabel('Password').fill('Employee123!');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-
-    await expect(page).toHaveURL(/\/my-space$/);
+    await loginAs(page, 'employee');
   });
 
   test('opens the leave request form', async ({ page }) => {
