@@ -738,6 +738,10 @@ export class MySpace {
     return title ? `${label}, ${title.replaceAll(' · ', ', ')}` : label;
   }
 
+  protected dateOnlyTimestamp(date: string): string {
+    return `${date}T00:00:00.000Z`;
+  }
+
   protected closeRequestModal(): void {
     if (!this.isSubmitting()) {
       this.isRequestModalOpen.set(false);
