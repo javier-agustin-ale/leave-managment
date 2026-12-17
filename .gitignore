@@ -9,6 +9,11 @@ coverage/
 backend/node_modules
 backend/dist
 backend/.env
-frontend/node_modules
-frontend/dist
-frontend/.env
+frontend/leave-managment/node_modules
+frontend/leave-managment/dist
+frontend/leave-managment/.env
+
+# Playwright
+frontend/leave-managment/playwright-report/
+frontend/leave-managment/test-results/
+frontend/leave-managment/playwright/.cache/

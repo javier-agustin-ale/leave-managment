@@ -21,4 +21,21 @@ test.describe('Login page', () => {
       }),
     ).toBeVisible();
   });
+
+  test('allows an employee to log in successfully', async ({ page }) => {
+    await page.goto('/login');
+
+    await page.getByLabel('Work email').fill('employee1@company.com');
+    await page.getByLabel('Password').fill('Employee123!');
+
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    // Verify successful navigation
+    await expect(page).toHaveURL(/\/my-space$/);
+
+    // Verify the authenticated page is rendered
+    await expect(page.getByRole('heading', { name: 'My Space' })).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Request Leave' }).first()).toBeVisible();
+  });
 });
