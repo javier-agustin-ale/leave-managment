@@ -21,12 +21,6 @@ test.describe('Notification preferences', () => {
     await expect(page).toHaveURL(/\/settings\/notifications$/);
   });
 
-  test.afterAll(async () => {
-    // Leave the database the way a fresh seed has it: company email switched off.
-    await setCompanyEmailEnabled(false);
-    await setUserEmailPreference('employee', true);
-  });
-
   test('shows the email and Slack notification cards', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Notification preferences' })).toBeVisible();
 

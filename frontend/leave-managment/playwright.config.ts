@@ -1,5 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// It is wiped and re-seeded every time `npx playwright test` starts the backend.
+const E2E_DATABASE_URL =
+  process.env.E2E_DATABASE_URL ??
+  'postgresql://postgres:postgres@localhost:5432/leave_management_e2e?schema=public';
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -20,10 +25,11 @@ export default defineConfig({
 
   webServer: [
     {
-      command: 'npm run start:dev',
+      command: 'npm run start:e2e',
       cwd: '../../backend',
       url: 'http://localhost:3000/api/docs',
-      reuseExistingServer: !process.env.CI,
+      env: { DATABASE_URL: E2E_DATABASE_URL },
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
