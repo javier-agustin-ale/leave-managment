@@ -180,3 +180,47 @@ export async function clearPendingTeamRequests(): Promise<void> {
 
   await api.dispose();
 }
+
+// ---------------------------------------------------------------------------
+// Users (administrator)
+// ---------------------------------------------------------------------------
+
+let uniqueCounter = 0;
+
+/** A short id that is different for every call, in every test worker, on every run. */
+export function uniqueId(): string {
+  uniqueCounter += 1;
+  return `${Date.now()}-${process.pid}-${uniqueCounter}`;
+}
+
+export interface TestUser {
+  id: string;
+  email: string;
+  password: string;
+  fullName: string;
+}
+
+/** Creates a fresh account through the API, the way an administrator would. */
+export async function createUser(
+  overrides: { fullName?: string; role?: 'EMPLOYEE' | 'TEAM_LEADER' | 'ADMINISTRATOR' } = {},
+): Promise<TestUser> {
+  const id = uniqueId();
+  const user = {
+    email: `e2e.${id}@company.com`,
+    password: 'Temp1234!',
+    fullName: overrides.fullName ?? `E2E User ${id}`,
+    role: overrides.role ?? 'EMPLOYEE',
+  };
+
+  const api = await apiLoginAs('admin');
+  const response = await api.post('/users', { data: user });
+  expect(
+    response.ok(),
+    `Could not create a user: HTTP ${response.status()} ${await response.text()}`,
+  ).toBeTruthy();
+
+  const created = (await response.json()) as { id: string };
+  await api.dispose();
+
+  return { id: created.id, email: user.email, password: user.password, fullName: user.fullName };
+}
