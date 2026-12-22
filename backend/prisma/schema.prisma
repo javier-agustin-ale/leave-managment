@@ -159,6 +159,7 @@ model LeaveRequest {
   workingDays            Float
   reason                 String?
   reviewerComment        String?
+  reviewedAt             DateTime?
   status                 LeaveStatus               @default(PENDING)
   annualUsages           LeaveRequestAnnualUsage[]
   dailyUsages            LeaveRequestDailyUsage[]

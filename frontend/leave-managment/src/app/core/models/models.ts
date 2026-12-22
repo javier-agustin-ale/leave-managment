@@ -49,6 +49,7 @@ export interface LeaveRequest {
   reason: string | null;
   reviewerComment: string | null;
   reviewer?: TeamLeaderSummary | null;
+  reviewedAt?: string | null;
   status: LeaveStatus;
   createdAt: string;
   updatedAt: string;

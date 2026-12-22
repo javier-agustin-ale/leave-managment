@@ -1,0 +1,241 @@
+<section class="space-y-4" aria-label="Personal leave calendar">
+  <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+    <article class="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="flex size-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100"
+            aria-label="Previous month"
+            (click)="changeMonth(-1)"
+          >
+            <svg viewBox="0 0 20 20" fill="none" class="size-4" aria-hidden="true">
+              <path
+                d="m12 4-6 6 6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="min-h-10 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100"
+            (click)="goToToday()"
+          >
+            Today
+          </button>
+        </div>
+        <h2 class="min-w-36 text-center text-lg font-bold text-slate-900" aria-live="polite">
+          {{ monthLabel() }}
+        </h2>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="flex size-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100"
+            aria-label="Next month"
+            (click)="changeMonth(1)"
+          >
+            <svg viewBox="0 0 20 20" fill="none" class="size-4" aria-hidden="true">
+              <path
+                d="m8 4 6 6-6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      @if (error(); as message) {
+        <div
+          class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          role="alert"
+        >
+          <p>{{ message }}</p>
+          <button
+            type="button"
+            class="font-semibold underline underline-offset-2"
+            (click)="retry.emit()"
+          >
+            Try again
+          </button>
+        </div>
+      } @else if (isLoading()) {
+        <p
+          class="mt-4 rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500"
+          role="status"
+        >
+          Loading your leave requests…
+        </p>
+      } @else {
+        <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <div class="min-w-[42rem]">
+            <div
+              class="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold text-slate-600"
+            >
+              @for (weekday of weekdayLabels; track weekday) {
+                <span class="py-3">{{ weekday }}</span>
+              }
+            </div>
+
+            @for (week of weeks(); track $index) {
+              <div
+                class="grid grid-cols-7 gap-x-0 gap-y-1 border-b border-slate-200 p-1 last:border-b-0"
+                [style.grid-template-rows]="calendarRows(week)"
+              >
+                @for (day of week.dates; track day.date) {
+                  <div
+                    class="relative min-h-12 px-2 py-1 text-sm"
+                    [style.grid-row]="'1'"
+                    [attr.aria-current]="day.isToday ? 'date' : null"
+                    [class.bg-slate-50]="day.isWeekend"
+                    [class.text-slate-400]="!day.isCurrentMonth"
+                    [class.text-slate-700]="day.isCurrentMonth"
+                  >
+                    <span
+                      class="inline-flex size-7 items-center justify-center rounded-full"
+                      [class.bg-indigo-600]="day.isToday"
+                      [class.font-bold]="day.isToday"
+                      [class.text-white]="day.isToday"
+                      [class.ring-2]="day.isToday"
+                      [class.ring-indigo-200]="day.isToday"
+                      >{{ day.dayNumber }}</span
+                    >
+                  </div>
+                }
+
+                @for (event of week.events; track event.request.id) {
+                  <button
+                    type="button"
+                    class="z-10 mx-0.5 flex min-w-0 items-center gap-1 overflow-hidden px-2 text-left text-[11px] font-semibold shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 sm:text-xs"
+                    [style.grid-column]="event.startColumn + 1 + ' / ' + (event.endColumn + 2)"
+                    [style.grid-row]="event.lane + 2"
+                    [class.rounded-l-md]="!event.continuesBefore"
+                    [class.rounded-r-md]="!event.continuesAfter"
+                    [class.bg-emerald-100]="event.request.status === 'APPROVED'"
+                    [class.text-emerald-950]="event.request.status === 'APPROVED'"
+                    [class.ring-emerald-300]="event.request.status === 'APPROVED'"
+                    [class.bg-amber-100]="event.request.status === 'PENDING'"
+                    [class.text-amber-950]="event.request.status === 'PENDING'"
+                    [class.ring-amber-400]="event.request.status === 'PENDING'"
+                    [class.ring-1]="true"
+                    [class.ring-inset]="true"
+                    [attr.aria-label]="calendarEventLabel(event)"
+                    [attr.aria-pressed]="selectedRequestId() === event.request.id"
+                    (mouseenter)="selectRequest(event.request.id)"
+                    (focus)="selectRequest(event.request.id)"
+                    (click)="selectRequest(event.request.id)"
+                  >
+                    <span
+                      class="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide"
+                      [class.bg-emerald-200]="event.request.status === 'APPROVED'"
+                      [class.text-emerald-900]="event.request.status === 'APPROVED'"
+                      [class.bg-amber-200]="event.request.status === 'PENDING'"
+                      [class.text-amber-950]="event.request.status === 'PENDING'"
+                    >
+                      {{ event.request.status === 'APPROVED' ? 'Approved' : 'Pending' }}
+                    </span>
+                    <span class="truncate">{{ typeLabel(event.request.type) }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        </div>
+
+        @if (!hasVisibleRequests()) {
+          <p class="mt-3 text-sm text-slate-500">No pending or approved leave requests to show.</p>
+        }
+      }
+    </article>
+
+    <aside
+      class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"
+      aria-label="Calendar details"
+    >
+      <h2 class="text-base font-bold text-slate-900">Status legend</h2>
+      <ul class="mt-4 space-y-3 text-sm text-slate-700">
+        <li class="flex items-center gap-2">
+          <span
+            class="size-4 rounded border border-emerald-400 bg-emerald-100"
+            aria-hidden="true"
+          ></span>
+          <span>Approved leave · labeled Approved</span>
+        </li>
+        <li class="flex items-center gap-2">
+          <span
+            class="size-4 rounded border border-amber-500 bg-amber-100"
+            aria-hidden="true"
+          ></span>
+          <span>Pending approval · labeled Pending</span>
+        </li>
+      </ul>
+
+      <div class="mt-5 border-t border-slate-100 pt-4" aria-live="polite">
+        @if (selectedRequest(); as request) {
+          <h3 class="text-sm font-bold text-slate-900">{{ typeLabel(request.type) }}</h3>
+          <dl class="mt-3 space-y-2 text-sm">
+            <div>
+              <dt class="font-medium text-slate-500">Dates</dt>
+              <dd class="text-slate-800">
+                {{ request.startDate | date: 'MMM d, y' : 'UTC' }}
+                &ndash;
+                {{ request.endDate | date: 'MMM d, y' : 'UTC' }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium text-slate-500">Duration</dt>
+              <dd class="text-slate-800">{{ formatWorkingDaysLabel(request.workingDays) }}</dd>
+            </div>
+            <div>
+              <dt class="font-medium text-slate-500">Status</dt>
+              <dd class="font-semibold text-slate-900">
+                {{ request.status === 'APPROVED' ? '✓ Approved' : '◷ Pending approval' }}
+              </dd>
+            </div>
+          </dl>
+
+          @if (request.status === 'APPROVED') {
+            <div class="mt-4 space-y-2 border-t border-slate-100 pt-3 text-sm">
+              @if (request.reviewer?.fullName) {
+                <p class="text-slate-800">
+                  <span class="font-medium text-slate-500">Approved by: </span>
+                  {{ request.reviewer.fullName }}
+                </p>
+              } @else {
+                <p class="text-slate-500">Approver details are unavailable.</p>
+              }
+              @if (request.reviewedAt) {
+                <p class="text-slate-800">
+                  <span class="font-medium text-slate-500">Decision date: </span>
+                  {{ request.reviewedAt | date: 'MMM d, y' : 'UTC' }}
+                </p>
+              } @else {
+                <p class="text-slate-500">Decision date is unavailable.</p>
+              }
+              @if (request.reviewerComment) {
+                <p class="whitespace-pre-wrap text-slate-800">
+                  <span class="font-medium text-slate-500">Reviewer comment: </span>
+                  {{ request.reviewerComment }}
+                </p>
+              }
+            </div>
+          } @else {
+            <p class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950">
+              This request is awaiting approval.
+            </p>
+          }
+        } @else {
+          <h3 class="text-sm font-semibold text-slate-900">Leave details</h3>
+          <p class="mt-2 text-sm leading-5 text-slate-500">
+            Hover over or select a leave entry to see its dates, duration, and decision details.
+          </p>
+        }
+      </div>
+    </aside>
+  </div>
+</section>

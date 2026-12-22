@@ -508,6 +508,7 @@ export class LeaveRequestsService {
         status: dto.status,
         reviewerComment: dto.reviewerComment,
         reviewerId: teamLeaderId,
+        reviewedAt: new Date(),
       },
     });
     if (result.count !== 1) {
@@ -581,6 +582,7 @@ export class LeaveRequestsService {
         status: dto.status,
         reviewerComment: dto.reviewerComment,
         reviewerId: adminId,
+        reviewedAt: new Date(),
       },
     });
     if (result.count !== 1) {
