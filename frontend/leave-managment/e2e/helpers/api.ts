@@ -224,3 +224,26 @@ export async function createUser(
 
   return { id: created.id, email: user.email, password: user.password, fullName: user.fullName };
 }
+
+// ---------------------------------------------------------------------------
+// Integrations & Config (administrator)
+// ---------------------------------------------------------------------------
+
+/** Removes an existing Slack webhook so tests start with a clean configuration. */
+export async function clearSlackIntegration(): Promise<void> {
+  const api = await apiLoginAs('admin');
+
+  try {
+    const response = await api.get('/notifications/slack-integration');
+    expect(response.ok(), 'Could not read Slack integration settings').toBeTruthy();
+
+    const configuration = (await response.json()) as { webhookConfigured: boolean };
+
+    if (configuration.webhookConfigured) {
+      const removal = await api.delete('/notifications/slack-integration');
+      expect(removal.ok(), 'Could not remove the Slack integration').toBeTruthy();
+    }
+  } finally {
+    await api.dispose();
+  }
+}

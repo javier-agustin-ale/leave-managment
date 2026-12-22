@@ -28,7 +28,10 @@ export default defineConfig({
       command: 'npm run start:e2e',
       cwd: '../../backend',
       url: 'http://localhost:3000/api/docs',
-      env: { DATABASE_URL: E2E_DATABASE_URL },
+      env: {
+        DATABASE_URL: E2E_DATABASE_URL,
+        SLACK_WEBHOOK_ENCRYPTION_KEY: '0'.repeat(64),
+      },
       reuseExistingServer: false,
       timeout: 120_000,
     },
