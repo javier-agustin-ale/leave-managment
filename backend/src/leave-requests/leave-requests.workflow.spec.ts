@@ -571,6 +571,7 @@ describe('LeaveRequestsService workflows', () => {
         status: LeaveStatus.APPROVED,
         reviewerComment: 'Approved',
         reviewerId: 'backup-leader-id',
+        reviewedAt: expect.any(Date),
       },
     });
     expect(emit).toHaveBeenCalledExactlyOnceWith(
@@ -719,6 +720,7 @@ describe('LeaveRequestsService workflows', () => {
         status: LeaveStatus.APPROVED,
         reviewerComment: 'Approved',
         reviewerId: 'admin-id',
+        reviewedAt: expect.any(Date),
       },
     });
     expect(emit).not.toHaveBeenCalled();

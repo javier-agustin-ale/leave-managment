@@ -103,6 +103,18 @@ describe('MySpace request calendar', () => {
     httpTestingController.expectOne(`${leaveEndpoint}/backup-reviewers`).flush(backupReviewers);
   }
 
+  function selectView(
+    fixture: ReturnType<typeof createPage>,
+    label: 'Overview' | 'Requests' | 'My Calendar',
+  ): void {
+    const tab = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.trim() === label);
+    expect(tab).toBeDefined();
+    tab?.click();
+    fixture.detectChanges();
+  }
+
   function loadHolidays(year: number, dates: string[] = []): void {
     httpTestingController.expectOne(`${holidaysEndpoint}?year=${year}`).flush(
       dates.map((date) => ({
@@ -142,6 +154,47 @@ describe('MySpace request calendar', () => {
     httpTestingController.expectOne(`${leaveEndpoint}/my-requests`).flush([]);
     fixture.detectChanges();
   }
+
+  it('opens the personal calendar with the current user requests', () => {
+    const leaveDate = firstMondayOfCurrentMonth();
+    const fixture = createPage([
+      makeRequest('personal-approved', 'APPROVED', leaveDate, addDays(leaveDate, 1)),
+    ]);
+
+    selectView(fixture, 'My Calendar');
+
+    expect(fixture.nativeElement.querySelector('app-personal-leave-calendar')).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(
+        'app-personal-leave-calendar button[aria-label^="Vacation, approved"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('separates the three views and keeps Request Leave available on each tab', () => {
+    const fixture = createPage();
+    const requestButton = (): HTMLButtonElement | undefined =>
+      Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent?.includes('Request Leave'));
+
+    expect(fixture.nativeElement.querySelector('[aria-label="Balance year"]')).not.toBeNull();
+    expect(requestButton()).toBeDefined();
+
+    selectView(fixture, 'Requests');
+    expect(fixture.nativeElement.textContent).toContain('My leave requests');
+    expect(fixture.nativeElement.querySelector('[aria-label="Balance year"]')).toBeNull();
+    expect(requestButton()).toBeDefined();
+
+    selectView(fixture, 'My Calendar');
+    expect(fixture.nativeElement.querySelector('app-personal-leave-calendar')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[aria-label="Balance year"]')).toBeNull();
+    expect(requestButton()).toBeDefined();
+
+    selectView(fixture, 'Overview');
+    expect(fixture.nativeElement.querySelector('[aria-label="Balance year"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-personal-leave-calendar')).toBeNull();
+  });
 
   it('marks administrator-configured public holidays and excludes them from totals', () => {
     const fixture = createPage();
@@ -390,6 +443,7 @@ describe('MySpace request calendar', () => {
     request.endMorning = true;
     request.workingDays = 2;
     const fixture = createPage([request]);
+    selectView(fixture, 'Requests');
     openRequestModal(fixture);
 
     loadHolidays(new Date().getUTCFullYear());
@@ -420,6 +474,7 @@ describe('MySpace request calendar', () => {
     existingRequest.startAfternoon = true;
     existingRequest.workingDays = 0.5;
     const fixture = createPage([existingRequest]);
+    selectView(fixture, 'Requests');
     openRequestModal(fixture);
 
     loadHolidays(new Date().getUTCFullYear());
@@ -466,6 +521,7 @@ describe('MySpace request calendar', () => {
     existingRequest.endMorning = true;
     existingRequest.workingDays = 0.5;
     const fixture = createPage([existingRequest]);
+    selectView(fixture, 'Requests');
     openRequestModal(fixture);
 
     loadHolidays(new Date().getUTCFullYear());
@@ -755,6 +811,7 @@ describe('MySpace request calendar', () => {
       },
     ]);
 
+    selectView(fixture, 'Requests');
     expect(fixture.nativeElement.textContent).toContain('Decision by: Avery Leader');
     expect(fixture.nativeElement.textContent).toContain('Reviewer: Approved');
   });

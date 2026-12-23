@@ -19,6 +19,7 @@ import {
   RequestableLeaveType,
 } from '../../core/models/models';
 import { calculateWorkingDays, formatWorkingDaysLabel } from '../../shared/utils/working-days.util';
+import { PersonalLeaveCalendar } from './personal-leave-calendar/personal-leave-calendar';
 
 interface LeaveRequestDraft {
   type: RequestableLeaveType;
@@ -80,7 +81,7 @@ const EMPTY_DRAFT: LeaveRequestDraft = {
 
 @Component({
   selector: 'app-my-space',
-  imports: [DatePipe, FormField],
+  imports: [DatePipe, FormField, PersonalLeaveCalendar],
   templateUrl: './my-space.html',
 })
 export class MySpace {
@@ -92,6 +93,7 @@ export class MySpace {
   private readonly rangeSelectionPending = signal(false);
 
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
+  protected readonly activeView = signal<'overview' | 'requests' | 'calendar'>('overview');
   protected readonly selectedBalanceYear = signal(this.currentYear);
   private readonly balancesByYear = signal<Record<number, LeaveBalances>>({});
   private readonly loadingBalanceYears = signal<Set<number>>(new Set());
