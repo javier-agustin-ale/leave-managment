@@ -119,6 +119,7 @@ model User {
   annualVacationAllowance Int                          @default(20)
   childCount              Int                          @default(0)
   isActive                Boolean                      @default(true)
+  mustChangePassword      Boolean                      @default(false)
   teamLeaderId            String?                      @db.Uuid
   teamLeader              User?                        @relation("TeamMembers", fields: [teamLeaderId], references: [id], onDelete: SetNull)
   teamMembers             User[]                       @relation("TeamMembers")
