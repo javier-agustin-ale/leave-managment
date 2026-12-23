@@ -192,4 +192,32 @@ test.describe('My Space Section', () => {
 
     await expect(dialog.getByRole('button', { name: 'Request 4 days' })).toBeEnabled();
   });
+
+  test('switches between Overview, Requests, and My Calendar', async ({ page }) => {
+    const requestButton = page.getByRole('button', { name: 'Request Leave' });
+    await expect(requestButton).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Balance year' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Requests', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'My leave requests' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Balance year' })).toBeHidden();
+    await expect(requestButton).toBeVisible();
+
+    await page.getByRole('button', { name: 'My Calendar', exact: true }).click();
+    const calendar = page.getByRole('region', { name: 'Personal leave calendar' });
+    await expect(calendar).toBeVisible();
+    await expect(calendar.getByRole('heading', { name: 'Status legend' })).toBeVisible();
+    await expect(requestButton).toBeVisible();
+
+    const monthHeading = calendar.getByRole('heading').first();
+    const currentMonth = await monthHeading.textContent();
+    await calendar.getByRole('button', { name: 'Next month' }).click();
+    await expect(monthHeading).not.toHaveText(currentMonth ?? '');
+    await calendar.getByRole('button', { name: 'Today' }).click();
+    await expect(monthHeading).toHaveText(currentMonth ?? '');
+
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Balance year' })).toBeVisible();
+    await expect(requestButton).toBeVisible();
+  });
 });

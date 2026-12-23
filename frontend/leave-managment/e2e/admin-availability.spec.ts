@@ -155,7 +155,9 @@ test.describe('Company Availability', () => {
     await goToMarch(page);
 
     const employee = rowFor(page, 'Employee One');
-    await expect(employee.getByLabel(leaveBarLabel(approved.day), { exact: true })).toBeVisible();
+    await expect(
+      employee.getByLabel(leaveBarLabel(approved.day), { exact: true }).first(),
+    ).toBeVisible();
 
     // Only approved leave counts as time away.
     await expect(employee.getByLabel(leaveBarLabel(pending.day), { exact: true })).toHaveCount(0);
