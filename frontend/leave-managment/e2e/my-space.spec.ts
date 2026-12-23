@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createUser } from './helpers/api';
 import { loginAs } from './helpers/auth';
 
 test.describe('My Space Section', () => {
@@ -194,7 +195,7 @@ test.describe('My Space Section', () => {
   });
 
   test('switches between Overview, Requests, and My Calendar', async ({ page }) => {
-    const requestButton = page.getByRole('button', { name: 'Request Leave' });
+    const requestButton = page.getByRole('button', { name: 'Request Leave' }).first();
     await expect(requestButton).toBeVisible();
     await expect(page.getByRole('group', { name: 'Balance year' })).toBeVisible();
 
@@ -219,5 +220,47 @@ test.describe('My Space Section', () => {
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Balance year' })).toBeVisible();
     await expect(requestButton).toBeVisible();
+  });
+
+  test('opens the request form from the "no requests yet" empty state', async ({ page }) => {
+    const user = await createUser();
+
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.getByLabel('Work email').fill(user.email);
+    await page.getByLabel('Password').fill(user.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/my-space$/);
+
+    await page.getByRole('button', { name: 'Requests', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'No leave requests yet' })).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Request Leave' })).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Request Leave' }).last().click();
+
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Request time off' })).toBeVisible();
+  });
+
+  test('marks the active tab with aria-current', async ({ page }) => {
+    const overviewTab = page.getByRole('button', { name: 'Overview', exact: true });
+    const requestsTab = page.getByRole('button', { name: 'Requests', exact: true });
+    const calendarTab = page.getByRole('button', { name: 'My Calendar', exact: true });
+
+    await expect(overviewTab).toHaveAttribute('aria-current', 'page');
+    await expect(requestsTab).not.toHaveAttribute('aria-current', 'page');
+    await expect(calendarTab).not.toHaveAttribute('aria-current', 'page');
+
+    await requestsTab.click();
+    await expect(requestsTab).toHaveAttribute('aria-current', 'page');
+    await expect(overviewTab).not.toHaveAttribute('aria-current', 'page');
+    await expect(calendarTab).not.toHaveAttribute('aria-current', 'page');
+
+    await calendarTab.click();
+    await expect(calendarTab).toHaveAttribute('aria-current', 'page');
+    await expect(overviewTab).not.toHaveAttribute('aria-current', 'page');
+    await expect(requestsTab).not.toHaveAttribute('aria-current', 'page');
   });
 });
