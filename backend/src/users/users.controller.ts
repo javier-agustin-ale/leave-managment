@@ -38,7 +38,10 @@ export class UsersController {
   @Post()
   @Roles(Role.ADMINISTRATOR)
   @ApiOperation({ summary: 'Create a user' })
-  @ApiCreatedResponse({ description: 'The created user without a password' })
+  @ApiCreatedResponse({
+    description:
+      'The created user without a password hash, including the temporary password shown only once',
+  })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateUserDto) {
     return this.usersService.create(user.companyId, dto);
   }

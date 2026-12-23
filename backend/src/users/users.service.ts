@@ -62,28 +62,43 @@ export type UserAvailability = Omit<AvailabilityRecord, 'leaveRequests'> & {
   presenceStatus: AvailabilityStatus;
 };
 
+export type CreateUserResult = UserRecord & {
+  temporaryPassword: string;
+};
+
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(companyId: string, dto: CreateUserDto): Promise<UserRecord> {
+  async create(
+    companyId: string,
+    dto: CreateUserDto,
+  ): Promise<CreateUserResult> {
     if (dto.teamLeaderId) {
       await this.validateActiveTeamLeader(companyId, dto.teamLeaderId);
     }
 
-    return this.prisma.user.create({
+    const temporaryPassword = this.generateTemporaryPassword(dto.fullName);
+
+    const createdUser = await this.prisma.user.create({
       data: {
         companyId,
         email: dto.email,
-        password: await hash(dto.password, 10),
+        password: await hash(temporaryPassword, 10),
         fullName: dto.fullName,
         role: dto.role,
         annualVacationAllowance: dto.annualVacationAllowance ?? 20,
         childCount: dto.childCount ?? 0,
         teamLeaderId: dto.teamLeaderId,
+        mustChangePassword: true,
       },
       select: adminUserSelect,
     });
+
+    return {
+      ...createdUser,
+      temporaryPassword,
+    };
   }
 
   list(companyId: string): Promise<UserRecord[]> {
@@ -206,5 +221,34 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException(`User ${id} not found`);
     }
+  }
+
+  private generateTemporaryPassword(fullName: string): string {
+    const nameParts = fullName.trim().split(/\s+/);
+
+    if (nameParts.length < 2) {
+      throw new BadRequestException(
+        'Full name must contain at least a first name and a last name',
+      );
+    }
+
+    const normalizeName = (name: string): string =>
+      name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ß/g, 'ss')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+    const firstName = normalizeName(nameParts[0]);
+    const lastName = normalizeName(nameParts[nameParts.length - 1]);
+
+    if (!firstName || !lastName) {
+      throw new BadRequestException(
+        'Could not generate a temporary password from the provided name',
+      );
+    }
+
+    return `${firstName}.${lastName}`;
   }
 }
