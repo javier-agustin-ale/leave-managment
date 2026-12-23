@@ -22,6 +22,9 @@ export class UserProfileDto {
 
   @ApiProperty({ minimum: 0 })
   annualVacationAllowance!: number;
+
+  @ApiProperty()
+  mustChangePassword!: boolean;
 }
 
 export class LoginResponseDto {

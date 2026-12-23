@@ -2,21 +2,19 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import {
-  AvailabilityStatus,
-  AdminUser,
-  Role,
-  UserAvailability,
-} from '../models/models';
+import { AvailabilityStatus, AdminUser, Role, UserAvailability } from '../models/models';
 
 export interface CreateUserPayload {
   email: string;
-  password: string;
   fullName: string;
   role: Role;
   annualVacationAllowance?: number;
   childCount?: number;
   teamLeaderId?: string;
+}
+
+export interface CreateUserResponse extends AdminUser {
+  temporaryPassword: string;
 }
 
 export interface UpdateUserPayload {
@@ -44,8 +42,8 @@ export class UsersService {
     return this.http.get<AdminUser[]>(this.endpoint);
   }
 
-  createUser(payload: CreateUserPayload): Observable<AdminUser> {
-    return this.http.post<AdminUser>(this.endpoint, payload);
+  createUser(payload: CreateUserPayload): Observable<CreateUserResponse> {
+    return this.http.post<CreateUserResponse>(this.endpoint, payload);
   }
 
   updateUser(id: string, payload: UpdateUserPayload): Observable<AdminUser> {
@@ -56,19 +54,21 @@ export class UsersService {
     return this.http.delete<AdminUser>(`${this.endpoint}/${id}`);
   }
 
-  getCompanyAvailability(
-    params?: CompanyAvailabilityParams,
-  ): Observable<UserAvailability[]> {
+  getCompanyAvailability(params?: CompanyAvailabilityParams): Observable<UserAvailability[]> {
     let httpParams = new HttpParams();
+
     if (params?.startDate !== undefined) {
       httpParams = httpParams.set('startDate', params.startDate);
     }
+
     if (params?.endDate !== undefined) {
       httpParams = httpParams.set('endDate', params.endDate);
     }
+
     if (params?.status !== undefined) {
       httpParams = httpParams.set('status', params.status);
     }
+
     if (params?.teamLeaderId !== undefined) {
       httpParams = httpParams.set('teamLeaderId', params.teamLeaderId);
     }

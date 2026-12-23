@@ -19,19 +19,32 @@
 
   @if (successMessage(); as message) {
     <div
-      class="flex items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+      class="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
       role="status"
       aria-live="polite"
     >
-      <p>{{ message }}</p>
-      <button
-        type="button"
-        class="rounded-lg px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-        aria-label="Dismiss notification"
-        (click)="dismissSuccessMessage()"
-      >
-        Dismiss
-      </button>
+      <div class="flex items-center justify-between gap-4">
+        <p>{{ message }}</p>
+        <button
+          type="button"
+          class="shrink-0 rounded-lg px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          aria-label="Dismiss notification"
+          (click)="dismissSuccessMessage()"
+        >
+          Dismiss
+        </button>
+      </div>
+
+      @if (temporaryPassword(); as password) {
+        <div class="rounded-lg border border-emerald-200 bg-white/70 p-3">
+          <p class="font-semibold">Temporary password</p>
+          <p class="mt-1 font-mono text-base font-bold tracking-wide">{{ password }}</p>
+          <p class="mt-2 text-xs leading-5 text-emerald-800">
+            Share this password securely with the employee. They will be required to change it when
+            they first sign in. This password will only be shown here once.
+          </p>
+        </div>
+      }
     </div>
   }
 
@@ -385,23 +398,16 @@
             </div>
 
             @if (!editingUser()) {
-              <div>
-                <label for="user-password" class="mb-2 block text-sm font-semibold text-slate-700">
-                  Temporary password
-                </label>
-                <input
-                  id="user-password"
-                  type="password"
-                  autocomplete="new-password"
-                  [formField]="userForm.password"
-                  placeholder="At least 6 characters"
-                  class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
-                />
-                @if (userForm.password().touched() && userForm.password().invalid()) {
-                  <p class="mt-1.5 text-sm text-rose-600">
-                    {{ userForm.password().errors()[0]?.message }}
-                  </p>
-                }
+              <div
+                class="sm:col-span-2 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3"
+              >
+                <p class="text-sm font-semibold text-indigo-900">
+                  A temporary password will be generated automatically.
+                </p>
+                <p class="mt-1 text-sm leading-5 text-indigo-800">
+                  You’ll see it once after creating the account. The employee must change it when
+                  they first sign in.
+                </p>
               </div>
             }
 

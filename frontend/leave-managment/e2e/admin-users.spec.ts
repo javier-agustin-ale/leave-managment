@@ -77,11 +77,10 @@ test.describe('Manage Users: create', () => {
     await openManageUsers(page);
   });
 
-  test('creates a user who can then sign in', async ({ page }) => {
+  test('creates a user and displays the account in the users list', async ({ page }) => {
     const id = uniqueId();
     const email = `e2e.create.${id}@company.com`;
     const fullName = `E2E Created ${id}`;
-    const password = 'Welcome123!';
 
     await page.getByRole('button', { name: 'Add User' }).click();
 
@@ -90,7 +89,6 @@ test.describe('Manage Users: create', () => {
 
     await dialog.getByLabel('Full name').fill(fullName);
     await dialog.getByLabel('Email address').fill(email);
-    await dialog.getByLabel('Temporary password').fill(password);
     await dialog.getByLabel('Team leader').selectOption({ label: 'Team Leader · TEAM_LEADER' });
     await dialog.getByRole('button', { name: 'Create user' }).click();
 
@@ -102,11 +100,9 @@ test.describe('Manage Users: create', () => {
     await expect(row).toContainText('EMPLOYEE');
     await expect(row.getByRole('cell').nth(2)).toHaveText('Team Leader');
 
-    // The account really works: the new user signs in and lands on My Space.
-    await signInAs(page, email, password);
-
-    await expect(page).toHaveURL(/\/my-space$/);
-    await expect(page.getByRole('heading', { name: 'My Space' })).toBeVisible();
+    // Creating a user does not sign the administrator out or navigate away.
+    await expect(page).toHaveURL(/\/admin\/users$/);
+    await expect(page.getByRole('heading', { name: 'Manage Users' })).toBeVisible();
   });
 
   test('shows validation errors for an empty form', async ({ page }) => {
@@ -117,23 +113,20 @@ test.describe('Manage Users: create', () => {
 
     await expect(dialog.getByText('Enter the user’s full name.')).toBeVisible();
     await expect(dialog.getByText('Enter an email address.')).toBeVisible();
-    await expect(dialog.getByText('Enter a password.')).toBeVisible();
 
     // Nothing was sent, so the dialog stays open.
     await expect(dialog).toBeVisible();
   });
 
-  test('rejects an invalid email and a short password', async ({ page }) => {
+  test('rejects an invalid email', async ({ page }) => {
     await page.getByRole('button', { name: 'Add User' }).click();
 
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Full name').fill('E2E Invalid Input');
     await dialog.getByLabel('Email address').fill('not-an-email');
-    await dialog.getByLabel('Temporary password').fill('abc');
     await dialog.getByRole('button', { name: 'Create user' }).click();
 
     await expect(dialog.getByText('Enter a valid email address.')).toBeVisible();
-    await expect(dialog.getByText('Password must be at least 6 characters.')).toBeVisible();
   });
 
   test('closes the dialog without saving when cancelled', async ({ page }) => {

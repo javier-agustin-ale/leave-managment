@@ -87,7 +87,13 @@ export class LoginPage {
       .login(userEmail.trim(), password)
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
-        next: () => this.navigateToReturnUrl(),
+        next: (user) => {
+          if (user.mustChangePassword) {
+            void this.router.navigateByUrl('/change-password');
+            return;
+          }
+          this.navigateToReturnUrl();
+        },
         error: (error: unknown) => {
           this.errorMessage.set(this.getErrorMessage(error));
         },

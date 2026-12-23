@@ -25,6 +25,7 @@ describe('Shell', () => {
     role: 'EMPLOYEE',
     teamLeaderId: null,
     annualVacationAllowance: 20,
+    mustChangePassword: false,
   };
 
   beforeEach(() => {

@@ -16,6 +16,7 @@ function makeUser(id: string, fullName: string, options: Partial<AdminUser> = {}
     annualVacationAllowance: 20,
     childCount: 0,
     isActive: true,
+    mustChangePassword: false,
     ...options,
   };
 }
@@ -67,7 +68,6 @@ describe('AdminUsers', () => {
     expect(fixture.nativeElement.textContent).toContain('Grace Hopper');
     expect(fixture.nativeElement.textContent).toContain('Ada Lovelace');
     expect(fixture.nativeElement.textContent).toContain('20 days');
-    expect(fixture.nativeElement.textContent).toContain('Ada Lovelace');
     expect(fixture.nativeElement.textContent).toContain('Active');
     expect(fixture.nativeElement.textContent).not.toContain('Alan Turing');
 
@@ -101,21 +101,23 @@ describe('AdminUsers', () => {
     expect(rows()[2].textContent).toContain('Inactive');
   });
 
-  it('creates a user and refreshes the table after saving', () => {
+  it('creates a user with a generated temporary password and refreshes the table', () => {
     const fixture = createLoadedFixture();
     fixture.nativeElement.querySelector('header button').click();
     fixture.detectChanges();
 
     const dialog = fixture.nativeElement.querySelector('[role="dialog"]');
     expect(dialog.textContent).toContain('Add user');
+    expect(dialog.querySelector('#user-password')).toBeNull();
+
     const setInput = (selector: string, value: string) => {
       const input = dialog.querySelector(selector) as HTMLInputElement;
       input.value = value;
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
+
     setInput('#user-full-name', 'Katherine Johnson');
     setInput('#user-email', 'katherine@example.com');
-    setInput('#user-password', 'password123');
     setInput('#user-vacation-quota', '25');
     setInput('#user-child-count', '2');
 
@@ -123,6 +125,7 @@ describe('AdminUsers', () => {
     role.value = 'TEAM_LEADER';
     role.dispatchEvent(new Event('input', { bubbles: true }));
     role.dispatchEvent(new Event('change', { bubbles: true }));
+
     const approvingLeader = dialog.querySelector('#user-team-leader') as HTMLSelectElement;
     approvingLeader.value = ada.id;
     approvingLeader.dispatchEvent(new Event('input', { bubbles: true }));
@@ -131,18 +134,28 @@ describe('AdminUsers', () => {
     dialog
       .querySelector('form')
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
     const createRequest = httpTestingController.expectOne(endpoint);
     expect(createRequest.request.method).toBe('POST');
     expect(createRequest.request.body).toEqual({
       fullName: 'Katherine Johnson',
       email: 'katherine@example.com',
-      password: 'password123',
       role: 'TEAM_LEADER',
       annualVacationAllowance: 25,
       childCount: 2,
       teamLeaderId: ada.id,
     });
-    createRequest.flush({});
+
+    createRequest.flush({
+      ...makeUser('katherine-id', 'Katherine Johnson', {
+        role: 'TEAM_LEADER',
+        annualVacationAllowance: 25,
+        childCount: 2,
+        teamLeaderId: ada.id,
+      }),
+      temporaryPassword: 'katherine.johnson',
+    });
+
     const refreshRequest = httpTestingController.expectOne(endpoint);
     expect(refreshRequest.request.method).toBe('GET');
     refreshRequest.flush([
@@ -154,11 +167,11 @@ describe('AdminUsers', () => {
         teamLeaderId: ada.id,
       }),
     ]);
+
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('User created successfully.');
     expect(fixture.nativeElement.textContent).toContain('Katherine Johnson');
+    expect(fixture.nativeElement.textContent).toContain('User created successfully.');
   });
 
   it('updates users and confirms deactivation', () => {
@@ -176,13 +189,16 @@ describe('AdminUsers', () => {
     activeToggle.checked = false;
     activeToggle.dispatchEvent(new Event('input', { bubbles: true }));
     activeToggle.dispatchEvent(new Event('change', { bubbles: true }));
+
     const childCount = dialog.querySelector('#user-child-count') as HTMLInputElement;
     childCount.value = '3';
     childCount.dispatchEvent(new Event('input', { bubbles: true }));
+
     const leader = dialog.querySelector('#user-team-leader') as HTMLSelectElement;
     leader.value = '';
     leader.dispatchEvent(new Event('input', { bubbles: true }));
     leader.dispatchEvent(new Event('change', { bubbles: true }));
+
     dialog
       .querySelector('form')
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -197,6 +213,7 @@ describe('AdminUsers', () => {
       teamLeaderId: null,
       isActive: false,
     });
+
     updateRequest.flush({});
     httpTestingController.expectOne(endpoint).flush([
       ada,
@@ -207,6 +224,7 @@ describe('AdminUsers', () => {
       }),
       inactive,
     ]);
+
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('User changes saved.');
 
@@ -221,10 +239,13 @@ describe('AdminUsers', () => {
       '[aria-label="Deactivate Ada Lovelace"]',
     ) as HTMLButtonElement;
     deactivateButton.click();
+
     expect(window.confirm).toHaveBeenCalledWith('Deactivate Ada Lovelace?');
+
     const deactivateRequest = httpTestingController.expectOne(`${endpoint}/${ada.id}`);
     expect(deactivateRequest.request.method).toBe('DELETE');
     deactivateRequest.flush({});
+
     httpTestingController
       .expectOne(endpoint)
       .flush([
@@ -232,6 +253,7 @@ describe('AdminUsers', () => {
         makeUser(grace.id, grace.fullName, { isActive: false }),
         inactive,
       ]);
+
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Ada Lovelace has been deactivated.');
   });

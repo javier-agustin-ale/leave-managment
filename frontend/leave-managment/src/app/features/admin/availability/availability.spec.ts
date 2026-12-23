@@ -77,6 +77,7 @@ function makeAvailability(
     teamLeader: isAbsent ? { id: 'leader-id', fullName: 'Avery Leader' } : null,
     annualVacationAllowance: 20,
     isActive: true,
+    mustChangePassword: false,
     leaveRequests: isAbsent
       ? [
           {
@@ -107,6 +108,7 @@ describe('AdminAvailability', () => {
     teamLeaderId: null,
     annualVacationAllowance: 20,
     isActive: true,
+    mustChangePassword: false,
   };
 
   beforeEach(() => {

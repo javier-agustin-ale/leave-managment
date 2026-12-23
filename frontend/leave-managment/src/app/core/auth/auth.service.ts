@@ -40,6 +40,21 @@ export class AuthService {
     );
   }
 
+  changePassword(currentPassword: string, newPassword: string): Observable<void> {
+    return this.http
+      .post<{ message: string }>(
+        `${environment.apiUrl}/auth/change-password`,
+        { currentPassword, newPassword },
+        { withCredentials: true },
+      )
+      .pipe(
+        tap(() => {
+          this.currentUser.update((user) => (user ? { ...user, mustChangePassword: false } : null));
+        }),
+        map(() => undefined),
+      );
+  }
+
   logout(): Observable<void> {
     this.currentUser.set(null);
     void this.router.navigateByUrl('/login');

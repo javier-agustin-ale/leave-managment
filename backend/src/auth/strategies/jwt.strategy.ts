@@ -41,6 +41,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         role: true,
         teamLeaderId: true,
         isActive: true,
+        mustChangePassword: true,
       },
     });
 
@@ -54,6 +55,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: user.email,
       role: user.role,
       teamLeaderId: user.teamLeaderId,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 }
