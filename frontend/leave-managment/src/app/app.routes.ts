@@ -1,7 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
 import { roleGuard } from './core/auth/role.guard';
-import { passwordChangeGuard } from './core/auth/password-change.guard';
 
 export const routes: Routes = [
   {
@@ -12,7 +11,7 @@ export const routes: Routes = [
   {
     path: 'change-password',
     title: 'Change Your Password · TimeOff',
-    canActivate: [authGuard, passwordChangeGuard],
+    canActivate: [authGuard],
     loadComponent: () =>
       import('./features/auth/change-password/change-password').then(
         (module) => module.ChangePasswordPage,

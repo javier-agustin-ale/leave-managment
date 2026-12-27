@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { FormField, form, minLength, required } from '@angular/forms/signals';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -13,13 +14,19 @@ interface PasswordForm {
 
 @Component({
   selector: 'app-change-password',
-  imports: [FormField],
+  imports: [FormField, NgTemplateOutlet],
   templateUrl: './change-password.html',
   styleUrl: './change-password.css',
+  host: {
+    '(document:keydown.escape)': 'close()',
+  },
 })
 export class ChangePasswordPage {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+
+  readonly presentation = input<'page' | 'modal'>('page');
+  readonly closed = output<void>();
 
   protected readonly passwords = signal<PasswordForm>({
     currentPassword: '',
@@ -27,9 +34,15 @@ export class ChangePasswordPage {
     confirmPassword: '',
   });
 
+  protected readonly isMandatory = signal(false);
+
+  protected readonly showCurrentPassword = signal(false);
+  protected readonly showNewPassword = signal(false);
+  protected readonly showConfirmPassword = signal(false);
+
   protected readonly passwordForm = form(this.passwords, (path) => {
     required(path.currentPassword, {
-      message: 'Enter your temporary password.',
+      message: 'Enter your current password.',
     });
 
     required(path.newPassword, {
@@ -48,6 +61,30 @@ export class ChangePasswordPage {
   protected readonly isLoading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
 
+  constructor() {
+    this.isMandatory.set(this.authService.currentUser()?.mustChangePassword ?? false);
+  }
+
+  protected toggleCurrentPasswordVisibility(): void {
+    this.showCurrentPassword.update((visible) => !visible);
+  }
+
+  protected toggleNewPasswordVisibility(): void {
+    this.showNewPassword.update((visible) => !visible);
+  }
+
+  protected toggleConfirmPasswordVisibility(): void {
+    this.showConfirmPassword.update((visible) => !visible);
+  }
+
+  protected close(): void {
+    if (this.isMandatory() || this.isLoading()) {
+      return;
+    }
+
+    this.closed.emit();
+  }
+
   protected submit(event: SubmitEvent): void {
     event.preventDefault();
     this.passwordForm().markAsTouched();
@@ -64,7 +101,7 @@ export class ChangePasswordPage {
     }
 
     if (currentPassword === newPassword) {
-      this.errorMessage.set('Your new password must be different from your temporary password.');
+      this.errorMessage.set('Your new password must be different from your current password.');
       return;
     }
 
@@ -76,7 +113,12 @@ export class ChangePasswordPage {
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
         next: () => {
-          void this.router.navigateByUrl('/my-space');
+          if (this.isMandatory()) {
+            void this.router.navigateByUrl('/my-space');
+            return;
+          }
+
+          this.closed.emit();
         },
         error: (error: unknown) => {
           this.errorMessage.set(this.getErrorMessage(error));

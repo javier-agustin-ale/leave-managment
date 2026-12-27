@@ -1,0 +1,2 @@
+-- RenameIndex
+ALTER INDEX "NotificationDelivery_companyId_leaveRequestId_recipientUserId_c" RENAME TO "NotificationDelivery_companyId_leaveRequestId_recipientUser_key";
