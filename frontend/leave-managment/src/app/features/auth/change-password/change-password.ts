@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormField, form, minLength, required } from '@angular/forms/signals';
 import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
@@ -33,6 +33,9 @@ export class ChangePasswordPage {
     newPassword: '',
     confirmPassword: '',
   });
+  protected readonly passwordsMatch = computed(
+    () => this.passwords().newPassword === this.passwords().confirmPassword,
+  );
 
   protected readonly isMandatory = signal(false);
 
@@ -89,16 +92,11 @@ export class ChangePasswordPage {
     event.preventDefault();
     this.passwordForm().markAsTouched();
 
-    if (this.passwordForm().invalid() || this.isLoading()) {
+    if (this.passwordForm().invalid() || !this.passwordsMatch() || this.isLoading()) {
       return;
     }
 
-    const { currentPassword, newPassword, confirmPassword } = this.passwords();
-
-    if (newPassword !== confirmPassword) {
-      this.errorMessage.set('The passwords do not match.');
-      return;
-    }
+    const { currentPassword, newPassword } = this.passwords();
 
     if (currentPassword === newPassword) {
       this.errorMessage.set('Your new password must be different from your current password.');
