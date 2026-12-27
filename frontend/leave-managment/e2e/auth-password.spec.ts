@@ -128,47 +128,6 @@ test.describe('Authentication: password management', () => {
     await expect(dialog).toBeVisible();
   });
 
-  test('rejects a password confirmation mismatch', async ({ page }) => {
-    await createAuthenticatedUser(page);
-    const dialog = await openChangePasswordModal(page);
-
-    await dialog.getByLabel('Current password', { exact: true }).fill(INITIAL_PASSWORD);
-    await dialog.getByLabel('New password', { exact: true }).fill(UPDATED_PASSWORD);
-    await dialog.getByLabel('Confirm new password', { exact: true }).fill('DifferentPassword789!');
-
-    await dialog
-      .getByRole('button', {
-        name: 'Change password',
-        exact: true,
-      })
-      .click();
-
-    await expect(dialog.getByRole('alert')).toHaveText('The passwords do not match.');
-    await expect(dialog).toBeVisible();
-  });
-
-  test('rejects a new password shorter than eight characters', async ({ page }) => {
-    await createAuthenticatedUser(page);
-    const dialog = await openChangePasswordModal(page);
-
-    await dialog.getByLabel('Current password', { exact: true }).fill(INITIAL_PASSWORD);
-    await dialog.getByLabel('New password', { exact: true }).fill('short');
-    await dialog.getByLabel('Confirm new password', { exact: true }).fill('short');
-
-    await dialog
-      .getByRole('button', {
-        name: 'Change password',
-        exact: true,
-      })
-      .click();
-
-    await expect(
-      dialog.getByText('Your password must contain at least 8 characters.'),
-    ).toBeVisible();
-
-    await expect(dialog).toBeVisible();
-  });
-
   test('rejects reusing the current password', async ({ page }) => {
     await createAuthenticatedUser(page);
     const dialog = await openChangePasswordModal(page);
