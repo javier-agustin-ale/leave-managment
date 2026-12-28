@@ -100,6 +100,40 @@ describe('LoginPage', () => {
     );
   });
 
+  it('submits a password reset request using the work email and shows the generic response', () => {
+    const demoButton = fixture.nativeElement.querySelector(
+      '[aria-label="Fill Employee demo credentials"]',
+    ) as HTMLButtonElement;
+    demoButton.click();
+    fixture.detectChanges();
+
+    const resetToggle = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Forgot password?'));
+    (resetToggle as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const requestButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Request reset'));
+    (requestButton as HTMLButtonElement).click();
+
+    const request = httpTestingController.expectOne(
+      `${environment.apiUrl}/password-resets/request`,
+    );
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ email: 'employee1@company.com' });
+    request.flush({
+      message:
+        'If an active account matches that email address, a password reset request has been submitted.',
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'If an active account matches that email address, a password reset request has been submitted.',
+    );
+  });
+
   it('redirects users who must change their temporary password', () => {
     const navigateByUrl = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 

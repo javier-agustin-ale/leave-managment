@@ -48,6 +48,7 @@ describe('AdminUsers', () => {
   afterEach(() => {
     httpTestingController.verify();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   function createLoadedFixture() {
@@ -101,7 +102,13 @@ describe('AdminUsers', () => {
     expect(rows()[2].textContent).toContain('Inactive');
   });
 
-  it('creates a user with a generated temporary password and refreshes the table', () => {
+  it('creates a user with separate name fields and displays a copyable temporary password', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText },
+    });
+
     const fixture = createLoadedFixture();
     fixture.nativeElement.querySelector('header button').click();
     fixture.detectChanges();
@@ -116,7 +123,8 @@ describe('AdminUsers', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
 
-    setInput('#user-full-name', 'Katherine Johnson');
+    setInput('#user-first-name', 'Katherine');
+    setInput('#user-last-name', 'Johnson');
     setInput('#user-email', 'katherine@example.com');
     setInput('#user-vacation-quota', '25');
     setInput('#user-child-count', '2');
@@ -172,6 +180,48 @@ describe('AdminUsers', () => {
 
     expect(fixture.nativeElement.textContent).toContain('Katherine Johnson');
     expect(fixture.nativeElement.textContent).toContain('User created successfully.');
+    expect(fixture.nativeElement.textContent).toContain('katherine.johnson');
+
+    const copyButton = fixture.nativeElement.querySelector(
+      '[aria-label="Copy temporary password"]',
+    ) as HTMLButtonElement;
+
+    expect(copyButton).not.toBeNull();
+
+    copyButton.click();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(writeText).toHaveBeenCalledWith('katherine.johnson');
+    expect(fixture.nativeElement.textContent).toContain('Copied to clipboard.');
+  });
+
+  it('splits an existing full name when opening the edit form and preserves the full name on update', () => {
+    const multiPartName = makeUser('multi-name-id', 'Mary Ann van der Berg');
+    const fixture = createLoadedFixture();
+
+    fixture.nativeElement.querySelector('[aria-label="Edit Grace Hopper"]').click();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]');
+
+    const firstName = dialog.querySelector('#user-first-name') as HTMLInputElement;
+    const lastName = dialog.querySelector('#user-last-name') as HTMLInputElement;
+
+    expect(firstName.value).toBe('Grace');
+    expect(lastName.value).toBe('Hopper');
+
+    fixture.componentInstance['openEditModal'](multiPartName);
+    fixture.detectChanges();
+
+    const updatedDialog = fixture.nativeElement.querySelector('[role="dialog"]');
+
+    expect((updatedDialog.querySelector('#user-first-name') as HTMLInputElement).value).toBe(
+      'Mary',
+    );
+    expect((updatedDialog.querySelector('#user-last-name') as HTMLInputElement).value).toBe(
+      'Ann van der Berg',
+    );
   });
 
   it('updates users and confirms deactivation', () => {

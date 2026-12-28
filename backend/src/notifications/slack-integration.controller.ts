@@ -76,4 +76,15 @@ export class SlackIntegrationController {
   testConnection(@CurrentUser() user: AuthenticatedUser) {
     return this.slackIntegrations.testConnection(user.companyId);
   }
+
+  @Post('test-password-reset')
+  @Roles(Role.ADMINISTRATOR)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Send a test message to the password reset Slack webhook',
+  })
+  @ApiOkResponse({ description: 'Safe test delivery result' })
+  testPasswordResetConnection(@CurrentUser() user: AuthenticatedUser) {
+    return this.slackIntegrations.testPasswordResetConnection(user.companyId);
+  }
 }

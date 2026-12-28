@@ -30,6 +30,9 @@ describe('SlackIntegrationConfigurationService', () => {
       enabled: true,
       webhookUrlEncrypted: encryption.encrypt(webhookUrl, companyId),
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookUrlEncrypted: null,
+      passwordResetChannelName: null,
       connectionStatus: SlackConnectionStatus.PENDING,
       createdAt,
       updatedAt,
@@ -56,6 +59,9 @@ describe('SlackIntegrationConfigurationService', () => {
         create: expect.objectContaining({
           enabled: true,
           channelName: 'leave-notifications',
+          passwordResetNotificationsEnabled: false,
+          passwordResetWebhookUrlEncrypted: null,
+          passwordResetChannelName: null,
           connectionStatus: SlackConnectionStatus.PENDING,
         }),
       }),
@@ -68,6 +74,9 @@ describe('SlackIntegrationConfigurationService', () => {
       enabled: true,
       webhookConfigured: true,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
       connectionStatus: SlackConnectionStatus.PENDING,
       createdAt,
       updatedAt,
@@ -87,6 +96,9 @@ describe('SlackIntegrationConfigurationService', () => {
       enabled: true,
       webhookConfigured: true,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
       connectionStatus: SlackConnectionStatus.PENDING,
     });
     expect(configuration).not.toHaveProperty('webhookUrlEncrypted');
@@ -150,6 +162,9 @@ describe('SlackIntegrationConfigurationService', () => {
           enabled: false,
           webhookUrlEncrypted: encryptedWebhook,
           channelName: 'new-channel',
+          passwordResetNotificationsEnabled: false,
+          passwordResetWebhookUrlEncrypted: null,
+          passwordResetChannelName: null,
           connectionStatus: SlackConnectionStatus.CONNECTED,
         },
       }),
@@ -161,6 +176,9 @@ describe('SlackIntegrationConfigurationService', () => {
       enabled: true,
       webhookUrlEncrypted: encryption.encrypt(webhookUrl, companyId),
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookUrlEncrypted: null,
+      passwordResetChannelName: null,
       connectionStatus: SlackConnectionStatus.CONNECTED,
     });
 
@@ -192,6 +210,84 @@ describe('SlackIntegrationConfigurationService', () => {
     });
   });
 
+  it('stores an independent encrypted webhook for password reset notifications', async () => {
+    const passwordResetWebhookUrl =
+      'https://hooks.slack.com/services/T00000000/B00000000/reset-token';
+    const encryptedPasswordResetWebhook = encryption.encrypt(
+      passwordResetWebhookUrl,
+      companyId,
+    );
+    upsert.mockResolvedValue({
+      companyId,
+      enabled: true,
+      webhookUrlEncrypted: encryption.encrypt(webhookUrl, companyId),
+      channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: true,
+      passwordResetWebhookUrlEncrypted: encryptedPasswordResetWebhook,
+      passwordResetChannelName: 'password-reset-requests',
+      connectionStatus: SlackConnectionStatus.CONNECTED,
+      createdAt,
+      updatedAt,
+    });
+
+    const configuration = await service.configureCompany(companyId, {
+      passwordResetNotificationsEnabled: true,
+      passwordResetWebhookUrl,
+      passwordResetChannelName: ' password-reset-requests ',
+    });
+
+    expect(configuration).toMatchObject({
+      channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: true,
+      passwordResetWebhookConfigured: true,
+      passwordResetChannelName: 'password-reset-requests',
+    });
+    expect(JSON.stringify(upsert.mock.calls[0]?.[0])).not.toContain(
+      passwordResetWebhookUrl,
+    );
+
+    findUnique.mockResolvedValue({
+      passwordResetNotificationsEnabled: true,
+      passwordResetWebhookUrlEncrypted: encryptedPasswordResetWebhook,
+    });
+    await expect(
+      service.getPasswordResetWebhookUrlForDelivery(companyId),
+    ).resolves.toBe(passwordResetWebhookUrl);
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { companyId },
+      select: {
+        passwordResetNotificationsEnabled: true,
+        passwordResetWebhookUrlEncrypted: true,
+      },
+    });
+  });
+
+  it('rejects password reset notifications on the leave request channel', async () => {
+    await expect(
+      service.configureCompany(companyId, {
+        enabled: true,
+        webhookUrl,
+        channelName: 'Leave-Notifications',
+        passwordResetNotificationsEnabled: true,
+        passwordResetWebhookUrl:
+          'https://hooks.slack.com/services/T00000000/B00000000/reset-token',
+        passwordResetChannelName: 'leave-notifications',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.configureCompany(companyId, {
+        enabled: true,
+        webhookUrl,
+        channelName: 'leave-notifications',
+        passwordResetNotificationsEnabled: true,
+        passwordResetWebhookUrl: webhookUrl,
+        passwordResetChannelName: 'password-reset-requests',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
   it('removes and updates status only for the requested company', async () => {
     await service.removeCompanyConfiguration(companyId);
     await service.updateConnectionStatus(
@@ -215,6 +311,11 @@ describe('SlackIntegrationConfigurationService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       service.configureCompany(companyId, { enabled: true }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.configureCompany(companyId, {
+        passwordResetNotificationsEnabled: true,
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(upsert).not.toHaveBeenCalled();
   });

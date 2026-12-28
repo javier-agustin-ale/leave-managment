@@ -13,12 +13,18 @@ interface SlackDraft {
   enabled: boolean;
   webhookUrl: string;
   channelName: string;
+  passwordResetNotificationsEnabled: boolean;
+  passwordResetWebhookUrl: string;
+  passwordResetChannelName: string;
 }
 
 const EMPTY_SLACK_DRAFT: SlackDraft = {
   enabled: false,
   webhookUrl: '',
   channelName: '',
+  passwordResetNotificationsEnabled: false,
+  passwordResetWebhookUrl: '',
+  passwordResetChannelName: '',
 };
 
 interface EmailDraft {
@@ -66,13 +72,43 @@ export class AdminIntegrations {
     maxLength(path.channelName, 80, {
       message: 'The channel name must be 80 characters or fewer.',
     });
+    required(path.passwordResetWebhookUrl, {
+      message: 'Enter the webhook URL before enabling password reset notifications.',
+      when: () =>
+        this.slackDraft().passwordResetNotificationsEnabled &&
+        !this.slackConfiguration()?.passwordResetWebhookConfigured,
+    });
+    pattern(
+      path.passwordResetWebhookUrl,
+      /^https:\/\/(?:hooks\.slack\.com|hooks\.slack-gov\.com)\/services\/[^/]+\/[^/]+\/[^/]+\/?$/i,
+      { message: 'Enter a valid Slack Incoming Webhook URL.' },
+    );
+    maxLength(path.passwordResetWebhookUrl, 2048, {
+      message: 'The webhook URL must be 2048 characters or fewer.',
+    });
+    required(path.passwordResetChannelName, {
+      message: 'Enter a distinct Slack channel name before enabling password reset notifications.',
+      when: () => this.slackDraft().passwordResetNotificationsEnabled,
+    });
+    maxLength(path.passwordResetChannelName, 80, {
+      message: 'The channel name must be 80 characters or fewer.',
+    });
     disabled(path.webhookUrl, {
       when: () => this.isSavingSlack() || this.isTestingSlack() || this.isRemovingSlack(),
     });
     disabled(path.channelName, {
       when: () => this.isSavingSlack() || this.isTestingSlack() || this.isRemovingSlack(),
     });
+    disabled(path.passwordResetWebhookUrl, {
+      when: () => this.isSavingSlack() || this.isTestingSlack() || this.isRemovingSlack(),
+    });
+    disabled(path.passwordResetChannelName, {
+      when: () => this.isSavingSlack() || this.isTestingSlack() || this.isRemovingSlack(),
+    });
     disabled(path.enabled, {
+      when: () => this.isSavingSlack() || this.isTestingSlack() || this.isRemovingSlack(),
+    });
+    disabled(path.passwordResetNotificationsEnabled, {
       when: () => this.isSavingSlack() || this.isTestingSlack() || this.isRemovingSlack(),
     });
   });
@@ -98,6 +134,9 @@ export class AdminIntegrations {
             enabled: configuration.enabled,
             webhookUrl: '',
             channelName: configuration.channelName ?? '',
+            passwordResetNotificationsEnabled: configuration.passwordResetNotificationsEnabled,
+            passwordResetWebhookUrl: '',
+            passwordResetChannelName: configuration.passwordResetChannelName ?? '',
           });
         },
         error: (error: unknown) => {
@@ -139,7 +178,12 @@ export class AdminIntegrations {
     const payload = {
       enabled: draft.enabled,
       channelName: draft.channelName.trim() || null,
+      passwordResetNotificationsEnabled: draft.passwordResetNotificationsEnabled,
+      passwordResetChannelName: draft.passwordResetChannelName.trim() || null,
       ...(draft.webhookUrl.trim() ? { webhookUrl: draft.webhookUrl.trim() } : {}),
+      ...(draft.passwordResetWebhookUrl.trim()
+        ? { passwordResetWebhookUrl: draft.passwordResetWebhookUrl.trim() }
+        : {}),
     };
     this.slackSaveError.set(null);
     this.slackActionError.set(null);
@@ -155,6 +199,9 @@ export class AdminIntegrations {
             enabled: configuration.enabled,
             webhookUrl: '',
             channelName: configuration.channelName ?? '',
+            passwordResetNotificationsEnabled: configuration.passwordResetNotificationsEnabled,
+            passwordResetWebhookUrl: '',
+            passwordResetChannelName: configuration.passwordResetChannelName ?? '',
           });
           this.successMessage.set('Slack integration settings saved.');
         },
@@ -227,6 +274,40 @@ export class AdminIntegrations {
               result.code === 'not_configured'
                 ? 'Add a Slack webhook URL before testing the connection.'
                 : 'Slack connection test failed. Check the webhook and try again.',
+            );
+          }
+        },
+        error: (error: unknown) => {
+          this.slackActionError.set(this.getErrorMessage(error));
+        },
+      });
+  }
+
+  protected testPasswordResetSlackConnection(): void {
+    if (
+      this.isTestingSlack() ||
+      this.isSavingSlack() ||
+      this.isRemovingSlack() ||
+      !this.slackConfiguration()?.passwordResetWebhookConfigured
+    ) {
+      return;
+    }
+
+    this.slackActionError.set(null);
+    this.successMessage.set(null);
+    this.isTestingSlack.set(true);
+    this.integrationsService
+      .testPasswordResetSlackConnection()
+      .pipe(finalize(() => this.isTestingSlack.set(false)))
+      .subscribe({
+        next: (result) => {
+          if (result.success) {
+            this.successMessage.set('Password reset Slack connection test succeeded.');
+          } else {
+            this.slackActionError.set(
+              result.code === 'not_configured'
+                ? 'Add a password reset Slack webhook URL before testing the connection.'
+                : 'Password reset Slack connection test failed. Check the webhook and try again.',
             );
           }
         },

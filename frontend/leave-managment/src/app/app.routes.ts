@@ -89,6 +89,19 @@ export const routes: Routes = [
               import('./features/admin/users/users').then((module) => module.AdminUsers),
           },
           {
+            path: 'password-reset-requests',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            title: 'Password Reset Requests',
+            data: {
+              description:
+                'Review employee password reset requests and generate temporary passwords.',
+            },
+            loadComponent: () =>
+              import('./features/admin/password-reset-requests/password-reset-requests').then(
+                (module) => module.AdminPasswordResetRequests,
+              ),
+          },
+          {
             path: 'integrations',
             canActivate: [roleGuard(['ADMINISTRATOR'])],
             title: 'Integrations & Configuration',

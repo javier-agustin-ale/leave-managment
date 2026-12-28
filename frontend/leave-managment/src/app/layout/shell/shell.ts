@@ -83,6 +83,12 @@ export class Shell {
         roles: ['ADMINISTRATOR'],
       },
       {
+        label: 'Password Resets',
+        route: '/admin/password-reset-requests',
+        icon: 'users',
+        roles: ['ADMINISTRATOR'],
+      },
+      {
         label: 'Integrations & Config',
         route: '/admin/integrations',
         icon: 'integrations',

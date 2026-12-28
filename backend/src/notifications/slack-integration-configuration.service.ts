@@ -8,6 +8,9 @@ export interface ConfigureSlackIntegrationInput {
   enabled?: boolean;
   webhookUrl?: string | null;
   channelName?: string | null;
+  passwordResetNotificationsEnabled?: boolean;
+  passwordResetWebhookUrl?: string | null;
+  passwordResetChannelName?: string | null;
 }
 
 export interface SlackIntegrationConfiguration {
@@ -15,6 +18,9 @@ export interface SlackIntegrationConfiguration {
   enabled: boolean;
   webhookConfigured: boolean;
   channelName: string | null;
+  passwordResetNotificationsEnabled: boolean;
+  passwordResetWebhookConfigured: boolean;
+  passwordResetChannelName: string | null;
   connectionStatus: SlackConnectionStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -48,7 +54,10 @@ export class SlackIntegrationConfigurationService {
     if (
       input.enabled === undefined &&
       input.webhookUrl === undefined &&
-      input.channelName === undefined
+      input.channelName === undefined &&
+      input.passwordResetNotificationsEnabled === undefined &&
+      input.passwordResetWebhookUrl === undefined &&
+      input.passwordResetChannelName === undefined
     ) {
       throw new BadRequestException(
         'At least one Slack integration setting must be provided',
@@ -88,10 +97,68 @@ export class SlackIntegrationConfigurationService {
       );
     }
 
+    let passwordResetWebhookUrlEncrypted =
+      existing?.passwordResetWebhookUrlEncrypted ?? null;
+    if (input.passwordResetWebhookUrl !== undefined) {
+      const normalizedWebhookUrl = input.passwordResetWebhookUrl?.trim() ?? '';
+      passwordResetWebhookUrlEncrypted = normalizedWebhookUrl
+        ? this.encryption.encrypt(
+            this.validateSlackWebhookUrl(normalizedWebhookUrl),
+            companyId,
+          )
+        : null;
+    }
+
+    const passwordResetNotificationsEnabled =
+      input.passwordResetNotificationsEnabled ??
+      (input.passwordResetWebhookUrl !== undefined &&
+      !input.passwordResetWebhookUrl?.trim()
+        ? false
+        : (existing?.passwordResetNotificationsEnabled ?? false));
+    if (
+      passwordResetNotificationsEnabled &&
+      !passwordResetWebhookUrlEncrypted
+    ) {
+      throw new BadRequestException(
+        'A separate Slack webhook URL is required to enable password reset notifications',
+      );
+    }
+
     const channelName =
       input.channelName === undefined
         ? (existing?.channelName ?? null)
         : input.channelName?.trim() || null;
+    const passwordResetChannelName =
+      input.passwordResetChannelName === undefined
+        ? (existing?.passwordResetChannelName ?? null)
+        : input.passwordResetChannelName?.trim() || null;
+    if (passwordResetNotificationsEnabled && !passwordResetChannelName) {
+      throw new BadRequestException(
+        'A Slack channel name is required to enable password reset notifications',
+      );
+    }
+    if (
+      passwordResetNotificationsEnabled &&
+      channelName &&
+      this.normalizeChannelName(channelName) ===
+        this.normalizeChannelName(passwordResetChannelName ?? '')
+    ) {
+      throw new BadRequestException(
+        'Password reset notifications must use a different Slack channel',
+      );
+    }
+    if (
+      passwordResetNotificationsEnabled &&
+      webhookUrlEncrypted &&
+      passwordResetWebhookUrlEncrypted &&
+      this.encryption.decrypt(webhookUrlEncrypted, companyId) ===
+        this.encryption.decrypt(passwordResetWebhookUrlEncrypted, companyId)
+    ) {
+      throw new BadRequestException(
+        'Password reset notifications must use a separate Slack webhook',
+      );
+    }
+
     const configuration = await this.prisma.companySlackIntegration.upsert({
       where: { companyId },
       create: {
@@ -99,12 +166,18 @@ export class SlackIntegrationConfigurationService {
         enabled,
         webhookUrlEncrypted,
         channelName,
+        passwordResetNotificationsEnabled,
+        passwordResetWebhookUrlEncrypted,
+        passwordResetChannelName,
         connectionStatus,
       },
       update: {
         enabled,
         webhookUrlEncrypted,
         channelName,
+        passwordResetNotificationsEnabled,
+        passwordResetWebhookUrlEncrypted,
+        passwordResetChannelName,
         connectionStatus,
       },
     });
@@ -138,6 +211,46 @@ export class SlackIntegrationConfigurationService {
 
     return this.encryption.decrypt(
       configuration.webhookUrlEncrypted,
+      companyId,
+    );
+  }
+
+  async getPasswordResetWebhookUrlForDelivery(
+    companyId: string,
+  ): Promise<string | null> {
+    const configuration = await this.prisma.companySlackIntegration.findUnique({
+      where: { companyId },
+      select: {
+        passwordResetNotificationsEnabled: true,
+        passwordResetWebhookUrlEncrypted: true,
+      },
+    });
+    if (
+      !configuration?.passwordResetNotificationsEnabled ||
+      !configuration.passwordResetWebhookUrlEncrypted
+    ) {
+      return null;
+    }
+
+    return this.encryption.decrypt(
+      configuration.passwordResetWebhookUrlEncrypted,
+      companyId,
+    );
+  }
+
+  async getPasswordResetWebhookUrlForTesting(
+    companyId: string,
+  ): Promise<string | null> {
+    const configuration = await this.prisma.companySlackIntegration.findUnique({
+      where: { companyId },
+      select: { passwordResetWebhookUrlEncrypted: true },
+    });
+    if (!configuration?.passwordResetWebhookUrlEncrypted) {
+      return null;
+    }
+
+    return this.encryption.decrypt(
+      configuration.passwordResetWebhookUrlEncrypted,
       companyId,
     );
   }
@@ -191,6 +304,10 @@ export class SlackIntegrationConfigurationService {
     return url.toString();
   }
 
+  private normalizeChannelName(channelName: string): string {
+    return channelName.replace(/^#/, '').trim().toLowerCase();
+  }
+
   private toPublicConfiguration(
     configuration: CompanySlackIntegration,
   ): SlackIntegrationConfiguration {
@@ -199,6 +316,11 @@ export class SlackIntegrationConfigurationService {
       enabled: configuration.enabled,
       webhookConfigured: configuration.webhookUrlEncrypted !== null,
       channelName: configuration.channelName,
+      passwordResetNotificationsEnabled:
+        configuration.passwordResetNotificationsEnabled,
+      passwordResetWebhookConfigured:
+        configuration.passwordResetWebhookUrlEncrypted !== null,
+      passwordResetChannelName: configuration.passwordResetChannelName,
       connectionStatus: configuration.connectionStatus,
       createdAt: configuration.createdAt,
       updatedAt: configuration.updatedAt,

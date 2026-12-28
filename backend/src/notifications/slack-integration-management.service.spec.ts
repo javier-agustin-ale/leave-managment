@@ -11,6 +11,7 @@ describe('SlackIntegrationManagementService', () => {
   const removeCompanyConfiguration = vi.fn();
   const updateConnectionStatus = vi.fn();
   const testProviderConnection = vi.fn();
+  const testPasswordResetProviderConnection = vi.fn();
   let service: SlackIntegrationManagementService;
 
   beforeEach(() => {
@@ -20,6 +21,7 @@ describe('SlackIntegrationManagementService', () => {
     removeCompanyConfiguration.mockResolvedValue(undefined);
     updateConnectionStatus.mockResolvedValue(undefined);
     testProviderConnection.mockResolvedValue({ success: true });
+    testPasswordResetProviderConnection.mockResolvedValue({ success: true });
     service = new SlackIntegrationManagementService(
       {
         getCompanyConfiguration,
@@ -30,6 +32,9 @@ describe('SlackIntegrationManagementService', () => {
       {
         testConnection: testProviderConnection,
       } as unknown as NotificationsService,
+      {
+        testPasswordResetConnection: testPasswordResetProviderConnection,
+      } as never,
     );
   });
 
@@ -89,5 +94,15 @@ describe('SlackIntegrationManagementService', () => {
       code: 'not_configured',
     });
     expect(updateConnectionStatus).not.toHaveBeenCalled();
+  });
+
+  it('tests the separate password reset Slack webhook', async () => {
+    await expect(
+      service.testPasswordResetConnection(companyId),
+    ).resolves.toEqual({ success: true });
+
+    expect(testPasswordResetProviderConnection).toHaveBeenCalledExactlyOnceWith(
+      companyId,
+    );
   });
 });

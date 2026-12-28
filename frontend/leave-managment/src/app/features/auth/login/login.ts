@@ -42,6 +42,10 @@ export class LoginPage {
   });
   protected readonly isLoading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly showPasswordReset = signal(false);
+  protected readonly isRequestingPasswordReset = signal(false);
+  protected readonly passwordResetMessage = signal<string | null>(null);
+  protected readonly passwordResetError = signal<string | null>(null);
   protected readonly isAuthenticated = this.authService.isAuthenticated;
   protected readonly currentUser = this.authService.currentUser;
 
@@ -106,6 +110,37 @@ export class LoginPage {
     });
   }
 
+  protected togglePasswordReset(): void {
+    this.showPasswordReset.update((visible) => !visible);
+    this.passwordResetMessage.set(null);
+    this.passwordResetError.set(null);
+  }
+
+  protected requestPasswordReset(): void {
+    const email = this.credentials().email.trim();
+    if (!email || this.loginForm.email().invalid()) {
+      this.passwordResetError.set('Enter a valid work email above first.');
+      return;
+    }
+
+    if (this.isRequestingPasswordReset()) {
+      return;
+    }
+
+    this.passwordResetMessage.set(null);
+    this.passwordResetError.set(null);
+    this.isRequestingPasswordReset.set(true);
+    this.authService
+      .requestPasswordReset(email)
+      .pipe(finalize(() => this.isRequestingPasswordReset.set(false)))
+      .subscribe({
+        next: ({ message }) => this.passwordResetMessage.set(message),
+        error: (error: unknown) => {
+          this.passwordResetError.set(this.getPasswordResetErrorMessage(error));
+        },
+      });
+  }
+
   private navigateToReturnUrl(): void {
     const returnUrl = this.activatedRoute.snapshot.queryParamMap.get('returnUrl');
 
@@ -129,5 +164,19 @@ export class LoginPage {
     }
 
     return 'We couldn’t sign you in. Please try again.';
+  }
+
+  private getPasswordResetErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 0) {
+        return 'We couldn’t reach the server. Check your connection and try again.';
+      }
+
+      if (error.status === 400) {
+        return 'Enter a valid work email address.';
+      }
+    }
+
+    return 'We couldn’t submit your password reset request. Please try again.';
   }
 }

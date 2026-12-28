@@ -29,6 +29,11 @@ enum LeaveStatus {
   CANCELLED
 }
 
+enum PasswordResetRequestStatus {
+  PENDING
+  APPROVED
+}
+
 enum SlackConnectionStatus {
   NOT_CONFIGURED
   PENDING
@@ -82,6 +87,7 @@ model Company {
   slug                   String                       @unique
   users                  User[]
   leaveRequests          LeaveRequest[]
+  passwordResetRequests  PasswordResetRequest[]
   settings               CompanySettings?
   notificationSettings   CompanyNotificationSettings?
   slackIntegration       CompanySlackIntegration?
@@ -91,14 +97,17 @@ model Company {
 }
 
 model CompanySlackIntegration {
-  companyId           String                @id @db.Uuid
-  company             Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  enabled             Boolean               @default(false)
-  webhookUrlEncrypted String?
-  channelName         String?
-  connectionStatus    SlackConnectionStatus @default(NOT_CONFIGURED)
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  companyId                         String                @id @db.Uuid
+  company                           Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enabled                           Boolean               @default(false)
+  webhookUrlEncrypted               String?
+  channelName                       String?
+  passwordResetNotificationsEnabled Boolean               @default(false)
+  passwordResetWebhookUrlEncrypted  String?
+  passwordResetChannelName          String?
+  connectionStatus                  SlackConnectionStatus @default(NOT_CONFIGURED)
+  createdAt                         DateTime              @default(now())
+  updatedAt                         DateTime              @updatedAt
 }
 
 model CompanyNotificationSettings {
@@ -109,30 +118,49 @@ model CompanyNotificationSettings {
 }
 
 model User {
-  id                      String                       @id @default(uuid()) @db.Uuid
-  companyId               String                       @db.Uuid
-  company                 Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  email                   String                       @unique
-  password                String
-  fullName                String
-  role                    Role                         @default(EMPLOYEE)
-  annualVacationAllowance Int                          @default(20)
-  childCount              Int                          @default(0)
-  isActive                Boolean                      @default(true)
-  mustChangePassword      Boolean                      @default(false)
-  teamLeaderId            String?                      @db.Uuid
-  teamLeader              User?                        @relation("TeamMembers", fields: [teamLeaderId], references: [id], onDelete: SetNull)
-  teamMembers             User[]                       @relation("TeamMembers")
-  notificationPreferences UserNotificationPreferences?
-  notificationDeliveries  NotificationDelivery[]       @relation("NotificationRecipient")
-  backupReviewedRequests  LeaveRequest[]               @relation("BackupReviewRequests")
-  reviewedLeaveRequests   LeaveRequest[]               @relation("LeaveRequestReviewer")
-  leaveRequests           LeaveRequest[]
-  createdAt               DateTime                     @default(now())
-  updatedAt               DateTime                     @updatedAt
+  id                            String                       @id @default(uuid()) @db.Uuid
+  companyId                     String                       @db.Uuid
+  company                       Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email                         String                       @unique
+  password                      String
+  fullName                      String
+  role                          Role                         @default(EMPLOYEE)
+  annualVacationAllowance       Int                          @default(20)
+  childCount                    Int                          @default(0)
+  isActive                      Boolean                      @default(true)
+  mustChangePassword            Boolean                      @default(false)
+  teamLeaderId                  String?                      @db.Uuid
+  teamLeader                    User?                        @relation("TeamMembers", fields: [teamLeaderId], references: [id], onDelete: SetNull)
+  teamMembers                   User[]                       @relation("TeamMembers")
+  notificationPreferences       UserNotificationPreferences?
+  notificationDeliveries        NotificationDelivery[]       @relation("NotificationRecipient")
+  backupReviewedRequests        LeaveRequest[]               @relation("BackupReviewRequests")
+  reviewedLeaveRequests         LeaveRequest[]               @relation("LeaveRequestReviewer")
+  passwordResetRequests         PasswordResetRequest[]       @relation("PasswordResetRequestUser")
+  reviewedPasswordResetRequests PasswordResetRequest[]       @relation("PasswordResetRequestReviewer")
+  leaveRequests                 LeaveRequest[]
+  createdAt                     DateTime                     @default(now())
+  updatedAt                     DateTime                     @updatedAt
 
   @@unique([id, companyId])
   @@index([companyId, role])
+}
+
+model PasswordResetRequest {
+  id          String                     @id @default(uuid()) @db.Uuid
+  companyId   String                     @db.Uuid
+  company     Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId      String                     @db.Uuid
+  user        User                       @relation("PasswordResetRequestUser", fields: [userId, companyId], references: [id, companyId], onDelete: Cascade)
+  status      PasswordResetRequestStatus @default(PENDING)
+  reviewerId  String?                    @db.Uuid
+  reviewer    User?                      @relation("PasswordResetRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  requestedAt DateTime                   @default(now())
+  reviewedAt  DateTime?
+
+  @@index([companyId, status, requestedAt])
+  @@index([userId, status])
+  @@index([reviewerId])
 }
 
 model UserNotificationPreferences {

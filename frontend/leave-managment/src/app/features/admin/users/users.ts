@@ -12,7 +12,8 @@ import {
 type RoleFilter = Role | 'ALL';
 
 interface UserDraft {
-  fullName: string;
+  firstName: string;
+  lastName: string;
   email: string;
   role: Role;
   annualVacationAllowance: number;
@@ -22,7 +23,8 @@ interface UserDraft {
 }
 
 const EMPTY_DRAFT: UserDraft = {
-  fullName: '',
+  firstName: '',
+  lastName: '',
   email: '',
   role: 'EMPLOYEE',
   annualVacationAllowance: 20,
@@ -56,7 +58,8 @@ export class AdminUsers {
   protected readonly deactivatingUserId = signal<string | null>(null);
 
   protected readonly userForm = form(this.userDraft, (path) => {
-    required(path.fullName, { message: 'Enter the user’s full name.' });
+    required(path.firstName, { message: 'Enter the employee’s first name.' });
+    required(path.lastName, { message: 'Enter the employee’s last name.' });
     required(path.email, { message: 'Enter an email address.' });
     email(path.email, { message: 'Enter a valid email address.' });
 
@@ -130,10 +133,14 @@ export class AdminUsers {
   }
 
   protected openEditModal(user: AdminUser): void {
+    const nameParts = user.fullName.trim().split(/\s+/);
+    const firstName = nameParts.shift() ?? '';
+
     this.editingUser.set(user);
 
     this.userDraft.set({
-      fullName: user.fullName,
+      firstName,
+      lastName: nameParts.join(' '),
       email: user.email,
       role: user.role,
       annualVacationAllowance: user.annualVacationAllowance,
@@ -164,6 +171,7 @@ export class AdminUsers {
     }
 
     const draft = this.userDraft();
+    const fullName = `${draft.firstName.trim()} ${draft.lastName.trim()}`.trim();
 
     this.submitError.set(null);
     this.isSubmitting.set(true);
@@ -172,7 +180,7 @@ export class AdminUsers {
 
     if (editingUser) {
       const payload: UpdateUserPayload = {
-        fullName: draft.fullName.trim(),
+        fullName,
         role: draft.role,
         annualVacationAllowance: draft.annualVacationAllowance,
         childCount: draft.childCount,
@@ -195,7 +203,7 @@ export class AdminUsers {
 
     const payload: CreateUserPayload = {
       email: draft.email.trim(),
-      fullName: draft.fullName.trim(),
+      fullName,
       role: draft.role,
       annualVacationAllowance: draft.annualVacationAllowance,
       childCount: draft.childCount,
