@@ -165,6 +165,19 @@
                 {{ adminPendingRequestCount() }}
               </span>
             }
+            @if (
+              item.route === '/admin/password-reset-requests' &&
+              pendingPasswordResetRequestCount() !== null
+            ) {
+              <span
+                class="min-w-5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-center text-xs font-semibold leading-4 text-indigo-700"
+                [attr.aria-label]="
+                  pendingPasswordResetRequestCount() + ' pending password reset requests'
+                "
+              >
+                {{ pendingPasswordResetRequestCount() }}
+              </span>
+            }
             @if (linkState.isActive) {
               <span class="ml-auto size-1.5 rounded-full bg-indigo-500"></span>
             }

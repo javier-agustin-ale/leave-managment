@@ -84,6 +84,9 @@ describe('Shell', () => {
       `${environment.apiUrl}/leave-requests/admin-pending`,
     );
     request.flush([{ id: 'request-1' }, { id: 'request-2' }]);
+    httpTestingController
+      .expectOne(`${environment.apiUrl}/password-resets/requests`)
+      .flush([{ id: 'reset-1' }, { id: 'reset-2' }, { id: 'reset-3' }]);
     fixture.detectChanges();
 
     const navigation = fixture.nativeElement.querySelector('nav')?.textContent ?? '';
@@ -102,6 +105,11 @@ describe('Shell', () => {
     expect(
       fixture.nativeElement.querySelector('[aria-label="2 pending leader requests"]')?.textContent,
     ).toContain('2');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[aria-label="3 pending password reset requests"]',
+      )?.textContent,
+    ).toContain('3');
   });
 
   it('toggles the mobile navigation and signs the user out', () => {

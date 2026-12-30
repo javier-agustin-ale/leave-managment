@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormField, email, form, minLength, required } from '@angular/forms/signals';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
@@ -27,6 +27,8 @@ export class LoginPage {
   private readonly authService = inject(AuthService);
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private passwordResetMessageTimeout: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly credentials = signal<LoginCredentials>({
     email: '',
@@ -43,6 +45,7 @@ export class LoginPage {
   protected readonly isLoading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly showPasswordReset = signal(false);
+  protected readonly isPasswordVisible = signal(false);
   protected readonly isRequestingPasswordReset = signal(false);
   protected readonly passwordResetMessage = signal<string | null>(null);
   protected readonly passwordResetError = signal<string | null>(null);
@@ -70,6 +73,10 @@ export class LoginPage {
     },
   ];
 
+  constructor() {
+    this.destroyRef.onDestroy(() => this.clearPasswordResetMessageTimeout());
+  }
+
   protected fillDemoCredentials(demo: DemoCredential): void {
     this.credentials.set({ email: demo.email, password: demo.password });
     this.errorMessage.set(null);
@@ -77,6 +84,12 @@ export class LoginPage {
 
   protected submit(event: SubmitEvent): void {
     event.preventDefault();
+
+    if (this.showPasswordReset()) {
+      this.requestPasswordReset();
+      return;
+    }
+
     this.loginForm().markAsTouched();
 
     if (this.loginForm().invalid() || this.isLoading()) {
@@ -112,8 +125,14 @@ export class LoginPage {
 
   protected togglePasswordReset(): void {
     this.showPasswordReset.update((visible) => !visible);
+    this.errorMessage.set(null);
+    this.clearPasswordResetMessageTimeout();
     this.passwordResetMessage.set(null);
     this.passwordResetError.set(null);
+  }
+
+  protected togglePasswordVisibility(): void {
+    this.isPasswordVisible.update((visible) => !visible);
   }
 
   protected requestPasswordReset(): void {
@@ -128,17 +147,37 @@ export class LoginPage {
     }
 
     this.passwordResetMessage.set(null);
+    this.clearPasswordResetMessageTimeout();
     this.passwordResetError.set(null);
     this.isRequestingPasswordReset.set(true);
     this.authService
       .requestPasswordReset(email)
       .pipe(finalize(() => this.isRequestingPasswordReset.set(false)))
       .subscribe({
-        next: ({ message }) => this.passwordResetMessage.set(message),
+        next: ({ message }) => {
+          this.showPasswordResetConfirmation(message);
+          this.showPasswordReset.set(false);
+        },
         error: (error: unknown) => {
           this.passwordResetError.set(this.getPasswordResetErrorMessage(error));
         },
       });
+  }
+
+  private showPasswordResetConfirmation(message: string): void {
+    this.clearPasswordResetMessageTimeout();
+    this.passwordResetMessage.set(message);
+    this.passwordResetMessageTimeout = setTimeout(() => {
+      this.passwordResetMessage.set(null);
+      this.passwordResetMessageTimeout = null;
+    }, 5000);
+  }
+
+  private clearPasswordResetMessageTimeout(): void {
+    if (this.passwordResetMessageTimeout !== null) {
+      clearTimeout(this.passwordResetMessageTimeout);
+      this.passwordResetMessageTimeout = null;
+    }
   }
 
   private navigateToReturnUrl(): void {

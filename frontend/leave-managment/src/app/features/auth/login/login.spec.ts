@@ -36,6 +36,7 @@ describe('LoginPage', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     httpTestingController.verify();
   });
 
@@ -100,18 +101,27 @@ describe('LoginPage', () => {
     );
   });
 
-  it('submits a password reset request using the work email and shows the generic response', () => {
+  it('submits reset mode without a password and returns to sign in with the generic response', () => {
     const demoButton = fixture.nativeElement.querySelector(
       '[aria-label="Fill Employee demo credentials"]',
     ) as HTMLButtonElement;
     demoButton.click();
     fixture.detectChanges();
 
+    const passwordInput = fixture.nativeElement.querySelector('#password') as HTMLInputElement;
+    passwordInput.value = '';
+    passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
+
     const resetToggle = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
     ).find((button) => button.textContent?.includes('Forgot password?'));
     (resetToggle as HTMLButtonElement).click();
     fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#password')).toBeNull();
+    expect(fixture.nativeElement.querySelector('form button[type="submit"]')?.textContent).toContain(
+      'Request reset',
+    );
 
     const requestButton = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
@@ -123,6 +133,7 @@ describe('LoginPage', () => {
     );
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ email: 'employee1@company.com' });
+    vi.useFakeTimers();
     request.flush({
       message:
         'If an active account matches that email address, a password reset request has been submitted.',
@@ -132,6 +143,87 @@ describe('LoginPage', () => {
     expect(fixture.nativeElement.textContent).toContain(
       'If an active account matches that email address, a password reset request has been submitted.',
     );
+    expect(fixture.nativeElement.querySelector('#password')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('form button[type="submit"]')?.textContent).toContain(
+      'Sign in',
+    );
+    expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
+
+    vi.advanceTimersByTime(4999);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
+
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('shows a reset email error without attempting a request when the email is invalid', () => {
+    const resetToggle = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Forgot password?'));
+    (resetToggle as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'Enter a valid work email above first.',
+    );
+    httpTestingController.expectNone(`${environment.apiUrl}/password-resets/request`);
+    httpTestingController.expectNone(`${environment.apiUrl}/auth/login`);
+  });
+
+  it('returns to sign in from reset mode without submitting a request', () => {
+    const resetToggle = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Forgot password?'));
+    (resetToggle as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const backButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Back to sign in'));
+    (backButton as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#password')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('form button[type="submit"]')?.textContent).toContain(
+      'Sign in',
+    );
+    httpTestingController.expectNone(`${environment.apiUrl}/password-resets/request`);
+  });
+
+  it('toggles password visibility without changing the entered value', () => {
+    const demoButton = fixture.nativeElement.querySelector(
+      '[aria-label="Fill Employee demo credentials"]',
+    ) as HTMLButtonElement;
+    demoButton.click();
+    fixture.detectChanges();
+
+    const passwordInput = fixture.nativeElement.querySelector('#password') as HTMLInputElement;
+    const visibilityButton = fixture.nativeElement.querySelector(
+      '[aria-controls="password"]',
+    ) as HTMLButtonElement;
+
+    expect(passwordInput.type).toBe('password');
+    expect(visibilityButton.getAttribute('aria-label')).toBe('Show password');
+    visibilityButton.click();
+    fixture.detectChanges();
+
+    expect(passwordInput.type).toBe('text');
+    expect(passwordInput.value).toBe('Employee123!');
+    expect(visibilityButton.getAttribute('aria-label')).toBe('Hide password');
+    expect(visibilityButton.getAttribute('aria-pressed')).toBe('true');
+
+    visibilityButton.click();
+    fixture.detectChanges();
+
+    expect(passwordInput.type).toBe('password');
+    expect(visibilityButton.getAttribute('aria-label')).toBe('Show password');
+    expect(passwordInput.value).toBe('Employee123!');
   });
 
   it('redirects users who must change their temporary password', () => {

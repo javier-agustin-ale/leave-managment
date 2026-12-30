@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { Role } from '../../core/models/models';
 import { LeaveRequestsService } from '../../core/services/leave-requests.service';
+import { PasswordResetsService } from '../../core/services/password-resets.service';
 import { ChangePasswordPage } from '../../features/auth/change-password/change-password';
 
 type NavigationIcon =
@@ -30,6 +31,7 @@ const ROLE_LABELS: Record<Role, string> = {
 export class Shell {
   private readonly authService = inject(AuthService);
   private readonly leaveRequestsService = inject(LeaveRequestsService);
+  private readonly passwordResetsService = inject(PasswordResetsService);
 
   protected readonly isSidebarOpen = signal(false);
   protected readonly isAccountMenuOpen = signal(false);
@@ -38,6 +40,8 @@ export class Shell {
   protected readonly currentUser = this.authService.currentUser;
   protected readonly teamPendingRequestCount = this.leaveRequestsService.teamPendingRequestCount;
   protected readonly adminPendingRequestCount = this.leaveRequestsService.adminPendingRequestCount;
+  protected readonly pendingPasswordResetRequestCount =
+    this.passwordResetsService.pendingRequestCount;
 
   protected readonly roleLabel = computed(() => {
     const role = this.authService.userRole();
@@ -132,6 +136,10 @@ export class Shell {
         next: (requests) => this.leaveRequestsService.setAdminPendingRequestCount(requests.length),
         error: (error: unknown) =>
           console.error('Failed to load pending leader request count', error),
+      });
+      this.passwordResetsService.getPendingRequests().subscribe({
+        error: (error: unknown) =>
+          console.error('Failed to load pending password reset request count', error),
       });
     }
   }
