@@ -80,14 +80,17 @@ test.describe('Manage Users: create', () => {
   test('creates a user and displays the account in the users list', async ({ page }) => {
     const id = uniqueId();
     const email = `e2e.create.${id}@company.com`;
-    const fullName = `E2E Created ${id}`;
+    const firstName = 'E2E Created';
+    const lastName = id;
+    const fullName = `${firstName} ${lastName}`;
 
     await page.getByRole('button', { name: 'Add User' }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Add user' })).toBeVisible();
 
-    await dialog.getByLabel('Full name').fill(fullName);
+    await dialog.getByLabel('First name').fill(firstName);
+    await dialog.getByLabel('Last name').fill(lastName);
     await dialog.getByLabel('Email address').fill(email);
     await dialog.getByLabel('Team leader').selectOption({ label: 'Team Leader · TEAM_LEADER' });
     await dialog.getByRole('button', { name: 'Create user' }).click();
@@ -111,7 +114,8 @@ test.describe('Manage Users: create', () => {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Create user' }).click();
 
-    await expect(dialog.getByText('Enter the user’s full name.')).toBeVisible();
+    await expect(dialog.getByText('Enter the employee’s first name.')).toBeVisible();
+    await expect(dialog.getByText('Enter the employee’s last name.')).toBeVisible();
     await expect(dialog.getByText('Enter an email address.')).toBeVisible();
 
     // Nothing was sent, so the dialog stays open.
@@ -122,7 +126,8 @@ test.describe('Manage Users: create', () => {
     await page.getByRole('button', { name: 'Add User' }).click();
 
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Full name').fill('E2E Invalid Input');
+    await dialog.getByLabel('First name').fill('E2E Invalid');
+    await dialog.getByLabel('Last name').fill('Input');
     await dialog.getByLabel('Email address').fill('not-an-email');
     await dialog.getByRole('button', { name: 'Create user' }).click();
 
@@ -136,7 +141,8 @@ test.describe('Manage Users: create', () => {
     await page.getByRole('button', { name: 'Add User' }).click();
 
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Full name').fill(fullName);
+    await dialog.getByLabel('First name').fill('E2E Not Saved');
+    await dialog.getByLabel('Last name').fill(id);
 
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
@@ -149,6 +155,7 @@ test.describe('Manage Users: edit and deactivate', () => {
   test('edits a user and keeps the changes after a reload', async ({ page }) => {
     const user = await createUser();
     const newName = `E2E Renamed ${uniqueId()}`;
+    const [firstName, ...lastNameParts] = newName.split(' ');
 
     await openManageUsers(page);
     await page.getByRole('button', { name: `Edit ${user.fullName}` }).click();
@@ -159,7 +166,8 @@ test.describe('Manage Users: edit and deactivate', () => {
     // The email identifies the account, so it cannot be changed.
     await expect(dialog.getByLabel('Email address')).toBeDisabled();
 
-    await dialog.getByLabel('Full name').fill(newName);
+    await dialog.getByLabel('First name').fill(firstName);
+    await dialog.getByLabel('Last name').fill(lastNameParts.join(' '));
     await dialog.getByLabel('Annual vacation quota').fill('25');
     await dialog.getByLabel('Number of children').fill('2');
     await dialog.getByRole('button', { name: 'Save changes' }).click();
