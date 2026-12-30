@@ -47,9 +47,11 @@ test.describe('Notification preferences', () => {
     const toggle = page.getByRole('checkbox', { name: 'Enable email notifications' });
 
     await toggle.uncheck();
+
     await expect(
       page.getByText('Your email notification preference has been saved.'),
     ).toBeVisible();
+    await expect(toggle).not.toBeChecked();
 
     await page.reload();
 
@@ -60,18 +62,32 @@ test.describe('Notification preferences', () => {
   });
 
   test('turns email notifications back on', async ({ page }) => {
-    await setUserEmailPreference('employee', false);
-    await page.reload();
-
     const toggle = page.getByRole('checkbox', { name: 'Enable email notifications' });
-    await expect(toggle).not.toBeChecked();
 
-    await toggle.check();
+    // Turn notifications off through the UI first.
+    await toggle.uncheck();
 
     await expect(
       page.getByText('Your email notification preference has been saved.'),
     ).toBeVisible();
-    await expect(toggle).toBeChecked();
+    await expect(toggle).not.toBeChecked();
+
+    // Confirm the disabled preference survives a reload.
+    await page.reload();
+
+    const reloadedToggle = page.getByRole('checkbox', {
+      name: 'Enable email notifications',
+    });
+
+    await expect(reloadedToggle).not.toBeChecked();
+
+    // Turn notifications back on.
+    await reloadedToggle.check();
+
+    await expect(
+      page.getByText('Your email notification preference has been saved.'),
+    ).toBeVisible();
+    await expect(reloadedToggle).toBeChecked();
   });
 
   test('disables the toggle when the administrator has turned email off', async ({ page }) => {

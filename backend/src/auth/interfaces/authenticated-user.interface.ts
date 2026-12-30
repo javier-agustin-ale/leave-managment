@@ -6,6 +6,7 @@ export interface AuthenticatedUser {
   email: string;
   role: Role;
   teamLeaderId: string | null;
+  mustChangePassword: boolean;
 }
 
 export interface AuthenticatedUserProfile extends AuthenticatedUser {

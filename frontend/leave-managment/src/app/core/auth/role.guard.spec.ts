@@ -23,6 +23,7 @@ describe('roleGuard', () => {
       role: 'ADMINISTRATOR',
       teamLeaderId: null,
       annualVacationAllowance: 20,
+      mustChangePassword: true,
     });
 
     const guard = roleGuard(['EMPLOYEE', 'TEAM_LEADER']);

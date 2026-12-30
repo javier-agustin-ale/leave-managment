@@ -10,6 +10,8 @@ import {
 } from './helpers/api';
 import { loginAs } from './helpers/auth';
 
+const PERMANENT_TEST_PASSWORD = 'NewEmployee123!';
+
 async function apiLoginAsTestUser(testUser: TestUser): Promise<APIRequestContext> {
   const api = await request.newContext({
     baseURL: API_URL,
@@ -19,53 +21,86 @@ async function apiLoginAsTestUser(testUser: TestUser): Promise<APIRequestContext
   const response = await api.post('/auth/login', {
     data: { email: testUser.email, password: testUser.password },
   });
-  expect(response.ok(), `API login failed for ${testUser.email}`).toBeTruthy();
+
+  expect(
+    response.ok(),
+    `API login failed for ${testUser.email}: HTTP ${response.status()} ${await response.text()}`,
+  ).toBeTruthy();
 
   return api;
 }
 
 /**
- * One-day sick-leave request for a freshly created user. Unlike `createLeaveRequest` in
- * helpers/api.ts, this does not need to check for already-taken days: a brand-new account
- * has no history, so the only thing that can reject a candidate day is a public holiday.
+ * Changes the temporary password through the API before using the account
+ * for test setup. This is required because newly created accounts cannot
+ * access protected endpoints until their first password change is complete.
  */
+async function changeTestUserPassword(testUser: TestUser): Promise<TestUser> {
+  const api = await apiLoginAsTestUser(testUser);
+
+  try {
+    const response = await api.post('/auth/change-password', {
+      data: {
+        currentPassword: testUser.password,
+        newPassword: PERMANENT_TEST_PASSWORD,
+      },
+    });
+
+    expect(
+      response.ok(),
+      `Could not change temporary password for ${testUser.email}: HTTP ${response.status()} ${await response.text()}`,
+    ).toBeTruthy();
+
+    return {
+      ...testUser,
+      password: PERMANENT_TEST_PASSWORD,
+    };
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** Creates a one-day sick-leave request for a freshly created test user. */
 async function createOwnLeaveRequest(
   testUser: TestUser,
   reason: string,
 ): Promise<ApiLeaveRequest & { day: string }> {
   const api = await apiLoginAsTestUser(testUser);
-  const candidate = new Date(Date.UTC(2030, 0, 1));
 
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    const day = candidate.toISOString().slice(0, 10);
-    const weekday = candidate.getUTCDay();
-    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  try {
+    const candidate = new Date(Date.UTC(2030, 0, 1));
 
-    if (weekday === 0 || weekday === 6) {
-      continue;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const day = candidate.toISOString().slice(0, 10);
+      const weekday = candidate.getUTCDay();
+      candidate.setUTCDate(candidate.getUTCDate() + 1);
+
+      if (weekday === 0 || weekday === 6) {
+        continue;
+      }
+
+      const response = await api.post('/leave-requests', {
+        data: { type: 'SICK', startDate: day, endDate: day, reason },
+      });
+
+      if (response.ok()) {
+        const created = (await response.json()) as ApiLeaveRequest;
+        return { ...created, day };
+      }
+
+      const body = await response.text();
+
+      if (response.status() === 400 && body.includes('at least one working day')) {
+        continue;
+      }
+
+      throw new Error(`Could not create a leave request: HTTP ${response.status()} ${body}`);
     }
 
-    const response = await api.post('/leave-requests', {
-      data: { type: 'SICK', startDate: day, endDate: day, reason },
-    });
-
-    if (response.ok()) {
-      const created = (await response.json()) as ApiLeaveRequest;
-      await api.dispose();
-      return { ...created, day };
-    }
-
-    const body = await response.text();
-    // A public holiday has no working day: try the next date. Anything else is a real failure.
-    if (response.status() === 400 && body.includes('at least one working day')) {
-      continue;
-    }
-
-    throw new Error(`Could not create a leave request: HTTP ${response.status()} ${body}`);
+    throw new Error('Could not find a free working day for a new leave request');
+  } finally {
+    await api.dispose();
   }
-
-  await api.dispose();
-  throw new Error('Could not find a free working day for a new leave request');
 }
 
 /** Signs in through the real login form as an on-the-fly created test user. */
@@ -80,6 +115,7 @@ async function loginToUi(page: Page, testUser: TestUser): Promise<void> {
 
 function formatDate(day: string): string {
   const [year, month, date] = day.split('-').map(Number);
+
   return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -97,13 +133,16 @@ test.describe('Leave request history', () => {
   test('shows a newly submitted request with its type, dates, days, and status', async ({
     page,
   }) => {
-    const user = await createUser();
+    let user = await createUser();
+    user = await changeTestUserPassword(user);
+
     const { day } = await createOwnLeaveRequest(user, 'E2E: history row');
 
     await loginToUi(page, user);
     await openRequestsTab(page);
 
     const row = page.getByRole('row').filter({ hasText: 'E2E: history row' });
+
     await expect(row).toContainText('Sick Leave');
     await expect(row).toContainText(formatDate(day));
     await expect(row).toContainText('1 working day');
@@ -112,13 +151,16 @@ test.describe('Leave request history', () => {
   });
 
   test('cancels a pending request after confirming', async ({ page }) => {
-    const user = await createUser();
+    let user = await createUser();
+    user = await changeTestUserPassword(user);
+
     await createOwnLeaveRequest(user, 'E2E: cancel confirmed');
 
     await loginToUi(page, user);
     await openRequestsTab(page);
 
     const row = page.getByRole('row').filter({ hasText: 'E2E: cancel confirmed' });
+
     await row.getByRole('button', { name: 'Cancel' }).click();
     await row.getByRole('button', { name: 'Confirm' }).click();
 
@@ -128,13 +170,16 @@ test.describe('Leave request history', () => {
   });
 
   test('keeps the request pending when cancellation is dismissed', async ({ page }) => {
-    const user = await createUser();
+    let user = await createUser();
+    user = await changeTestUserPassword(user);
+
     await createOwnLeaveRequest(user, 'E2E: cancel dismissed');
 
     await loginToUi(page, user);
     await openRequestsTab(page);
 
     const row = page.getByRole('row').filter({ hasText: 'E2E: cancel dismissed' });
+
     await row.getByRole('button', { name: 'Cancel' }).click();
     await row.getByRole('button', { name: 'Keep' }).click();
 
@@ -144,12 +189,14 @@ test.describe('Leave request history', () => {
 
   test('does not offer a cancel action for an already-decided request', async ({ page }) => {
     const { id, day } = await createLeaveRequest('employee', 'E2E: history decided');
+
     await reviewAsLeader(id, 'APPROVED');
 
     await loginAs(page, 'employee');
     await openRequestsTab(page);
 
     const row = page.getByRole('row').filter({ hasText: 'E2E: history decided' });
+
     await expect(row).toContainText('APPROVED');
     await expect(row).toContainText(formatDate(day));
     await expect(row.getByRole('button', { name: 'Cancel' })).toHaveCount(0);

@@ -2,12 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ViewportScroller } from '@angular/common';
-import {
-  ActivatedRoute,
-  convertToParamMap,
-  provideRouter,
-  type ParamMap,
-} from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, type ParamMap } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/auth/auth.service';
@@ -212,6 +207,7 @@ describe('TeamApprovals', () => {
       role: 'ADMINISTRATOR',
       teamLeaderId: null,
       annualVacationAllowance: 20,
+      mustChangePassword: false,
     });
     const fixture = TestBed.createComponent(TeamApprovals);
     fixture.detectChanges();

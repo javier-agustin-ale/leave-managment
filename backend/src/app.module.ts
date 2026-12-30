@@ -10,6 +10,7 @@ import { AnalyticsModule } from './analytics/analytics.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { LeaveRequestsModule } from './leave-requests/leave-requests.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { PasswordResetsModule } from './password-resets/password-resets.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 import { validateEnvironment } from './config/environment.js';
@@ -24,6 +25,7 @@ import { validateEnvironment } from './config/environment.js';
     HolidaysModule,
     LeaveRequestsModule,
     NotificationsModule,
+    PasswordResetsModule,
     UsersModule,
   ],
   controllers: [AppController],

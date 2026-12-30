@@ -23,6 +23,8 @@ import { LoginResponseDto, UserProfileDto } from './dto/auth-responses.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { AllowPasswordChange } from './decorators/allow-password-change.decorator.js';
 
 const ACCESS_TOKEN_COOKIE = 'access_token';
 const accessTokenCookieOptions = {
@@ -51,6 +53,22 @@ export class AuthController {
     return { user };
   }
 
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @AllowPasswordChange()
+  @ApiCookieAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Change the authenticated user password' })
+  @ApiOkResponse({ description: 'Password changed successfully' })
+  @ApiBadRequestResponse({ description: 'Invalid current or new password' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })
+  changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<{ message: string }> {
+    return this.authService.changePassword(user.id, dto);
+  }
+
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log out and clear the access-token cookie' })
@@ -62,6 +80,7 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
+  @AllowPasswordChange()
   @ApiCookieAuth()
   @ApiOperation({ summary: 'Get the current authenticated user profile' })
   @ApiOkResponse({ type: UserProfileDto })

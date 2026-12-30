@@ -9,6 +9,7 @@ coverage/
 backend/node_modules
 backend/dist
 backend/.env
+backend/*.tsbuildinfo
 frontend/leave-managment/node_modules
 frontend/leave-managment/dist
 frontend/leave-managment/.env
@@ -17,3 +18,4 @@ frontend/leave-managment/.env
 frontend/leave-managment/playwright-report/
 frontend/leave-managment/test-results/
 frontend/leave-managment/playwright/.cache/
+frontend/leave-managment/*.tsbuildinfo

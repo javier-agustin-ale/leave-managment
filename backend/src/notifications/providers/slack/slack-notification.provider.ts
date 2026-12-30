@@ -66,6 +66,29 @@ export class SlackNotificationProvider implements NotificationProvider {
     return this.deliver(webhookUrl, message);
   }
 
+  async sendPasswordResetRequest(
+    message: NotificationMessage,
+  ): Promise<NotificationDeliveryResult> {
+    if (!message.companyId) {
+      return { success: false, code: 'missing_company_context' };
+    }
+
+    let webhookUrl: string | null;
+    try {
+      webhookUrl =
+        await this.slackIntegrations.getPasswordResetWebhookUrlForDelivery(
+          message.companyId,
+        );
+    } catch {
+      return { success: false, code: 'configuration_error' };
+    }
+    if (!webhookUrl) {
+      return { success: false, code: 'not_configured' };
+    }
+
+    return this.deliver(webhookUrl, message);
+  }
+
   async testConnection(companyId: string): Promise<NotificationDeliveryResult> {
     if (!companyId) {
       return { success: false, code: 'missing_company_context' };
@@ -87,6 +110,34 @@ export class SlackNotificationProvider implements NotificationProvider {
       recipient: 'Slack integration test',
       subject: 'TimeOff Slack integration test',
       text: 'This is a test notification. The Slack integration is configured correctly.',
+    });
+  }
+
+  async testPasswordResetConnection(
+    companyId: string,
+  ): Promise<NotificationDeliveryResult> {
+    if (!companyId) {
+      return { success: false, code: 'missing_company_context' };
+    }
+
+    let webhookUrl: string | null;
+    try {
+      webhookUrl =
+        await this.slackIntegrations.getPasswordResetWebhookUrlForTesting(
+          companyId,
+        );
+    } catch {
+      return { success: false, code: 'configuration_error' };
+    }
+    if (!webhookUrl) {
+      return { success: false, code: 'not_configured' };
+    }
+
+    return this.deliver(webhookUrl, {
+      companyId,
+      recipient: 'Password reset Slack integration test',
+      subject: 'TimeOff password reset Slack test',
+      text: 'This is a test notification for password reset requests.',
     });
   }
 

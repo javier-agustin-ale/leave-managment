@@ -6,14 +6,21 @@ export const routes: Routes = [
   {
     path: 'login',
     title: 'Sign In · TimeOff',
+    loadComponent: () => import('./features/auth/login/login').then((module) => module.LoginPage),
+  },
+  {
+    path: 'change-password',
+    title: 'Change Your Password · TimeOff',
+    canActivate: [authGuard],
     loadComponent: () =>
-      import('./features/auth/login/login').then((module) => module.LoginPage),
+      import('./features/auth/change-password/change-password').then(
+        (module) => module.ChangePasswordPage,
+      ),
   },
   {
     path: '',
     canActivate: [authGuard],
-    loadComponent: () =>
-      import('./layout/shell/shell').then((module) => module.Shell),
+    loadComponent: () => import('./layout/shell/shell').then((module) => module.Shell),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'my-space' },
       {
@@ -32,26 +39,20 @@ export const routes: Routes = [
         canActivate: [roleGuard(['EMPLOYEE', 'TEAM_LEADER'])],
         title: 'My Space',
         data: {
-          description:
-            'Keep your leave requests, upcoming time away, and balance in one place.',
+          description: 'Keep your leave requests, upcoming time away, and balance in one place.',
         },
         loadComponent: () =>
-          import('./features/my-space/my-space').then(
-            (module) => module.MySpace,
-          ),
+          import('./features/my-space/my-space').then((module) => module.MySpace),
       },
       {
         path: 'team-approvals',
         canActivate: [roleGuard(['TEAM_LEADER'])],
         title: 'Team Approvals',
         data: {
-          description:
-            'Review and manage time-off requests from your direct reports',
+          description: 'Review and manage time-off requests from your direct reports',
         },
         loadComponent: () =>
-          import('./features/team-approvals/team-approvals').then(
-            (module) => module.TeamApprovals,
-          ),
+          import('./features/team-approvals/team-approvals').then((module) => module.TeamApprovals),
       },
       {
         path: 'admin',
@@ -62,8 +63,7 @@ export const routes: Routes = [
             canActivate: [roleGuard(['ADMINISTRATOR'])],
             title: 'Company Availability',
             data: {
-              description:
-                'See approved time away across the company at a glance.',
+              description: 'See approved time away across the company at a glance.',
             },
             loadComponent: () =>
               import('./features/admin/availability/availability').then(
@@ -83,12 +83,22 @@ export const routes: Routes = [
             canActivate: [roleGuard(['ADMINISTRATOR'])],
             title: 'Manage Users',
             data: {
-              description:
-                'Manage employee accounts, roles, and team assignments.',
+              description: 'Manage employee accounts, roles, and team assignments.',
             },
             loadComponent: () =>
-              import('./features/admin/users/users').then(
-                (module) => module.AdminUsers,
+              import('./features/admin/users/users').then((module) => module.AdminUsers),
+          },
+          {
+            path: 'password-reset-requests',
+            canActivate: [roleGuard(['ADMINISTRATOR'])],
+            title: 'Password Reset Requests',
+            data: {
+              description:
+                'Review employee password reset requests and generate temporary passwords.',
+            },
+            loadComponent: () =>
+              import('./features/admin/password-reset-requests/password-reset-requests').then(
+                (module) => module.AdminPasswordResetRequests,
               ),
           },
           {
@@ -108,8 +118,7 @@ export const routes: Routes = [
             canActivate: [roleGuard(['ADMINISTRATOR'])],
             title: 'Leader Approvals',
             data: {
-              description:
-                'Review leave requests from top-level team leaders.',
+              description: 'Review leave requests from top-level team leaders.',
             },
             loadComponent: () =>
               import('./features/team-approvals/team-approvals').then(

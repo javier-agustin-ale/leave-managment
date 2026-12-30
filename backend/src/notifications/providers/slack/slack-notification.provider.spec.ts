@@ -7,8 +7,12 @@ describe('SlackNotificationProvider', () => {
   const companyId = 'company-id';
   const webhookUrl =
     'https://hooks.slack.com/services/T00000000/B00000000/secret-token';
+  const passwordResetWebhookUrl =
+    'https://hooks.slack.com/services/T00000000/B00000000/password-reset-token';
   const getWebhookUrlForDelivery = vi.fn();
   const getWebhookUrlForTesting = vi.fn();
+  const getPasswordResetWebhookUrlForDelivery = vi.fn();
+  const getPasswordResetWebhookUrlForTesting = vi.fn();
   const fetchMock = vi.fn();
   let provider: SlackNotificationProvider;
 
@@ -24,10 +28,18 @@ describe('SlackNotificationProvider', () => {
     vi.stubGlobal('fetch', fetchMock);
     getWebhookUrlForDelivery.mockResolvedValue(webhookUrl);
     getWebhookUrlForTesting.mockResolvedValue(webhookUrl);
+    getPasswordResetWebhookUrlForDelivery.mockResolvedValue(
+      passwordResetWebhookUrl,
+    );
+    getPasswordResetWebhookUrlForTesting.mockResolvedValue(
+      passwordResetWebhookUrl,
+    );
     fetchMock.mockResolvedValue(createResponse(200, 'ok'));
     provider = new SlackNotificationProvider({
       getWebhookUrlForDelivery,
       getWebhookUrlForTesting,
+      getPasswordResetWebhookUrlForDelivery,
+      getPasswordResetWebhookUrlForTesting,
     } as unknown as SlackIntegrationConfigurationService);
   });
 
@@ -93,6 +105,32 @@ describe('SlackNotificationProvider', () => {
       'This is a test notification. The Slack integration is configured correctly.',
     );
     expect(JSON.stringify(payload)).not.toContain(webhookUrl);
+  });
+
+  it('routes password reset notifications through the separate company webhook', async () => {
+    await expect(
+      provider.sendPasswordResetRequest({
+        ...message,
+        subject: 'Password reset requested',
+      }),
+    ).resolves.toEqual({ success: true });
+
+    expect(
+      getPasswordResetWebhookUrlForDelivery,
+    ).toHaveBeenCalledExactlyOnceWith(companyId);
+    expect(getWebhookUrlForDelivery).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(passwordResetWebhookUrl);
+  });
+
+  it('tests the separate password reset webhook', async () => {
+    await expect(
+      provider.testPasswordResetConnection(companyId),
+    ).resolves.toEqual({ success: true });
+
+    expect(
+      getPasswordResetWebhookUrlForTesting,
+    ).toHaveBeenCalledExactlyOnceWith(companyId);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(passwordResetWebhookUrl);
   });
 
   it('returns a safe failure when no test webhook is configured', async () => {

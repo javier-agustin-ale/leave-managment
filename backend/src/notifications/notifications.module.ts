@@ -18,6 +18,7 @@ import { LeaveRequestEmailTemplates } from './templates/leave-request-email.temp
 import { LeaveRequestSlackTemplates } from './templates/leave-request-slack.templates.js';
 import { EmailNotificationProvider } from './providers/email/email-notification.provider.js';
 import { SlackNotificationProvider } from './providers/slack/slack-notification.provider.js';
+import { PasswordResetSlackNotificationListener } from './password-reset-slack-notification.listener.js';
 
 @Module({
   imports: [AuthModule],
@@ -30,6 +31,7 @@ import { SlackNotificationProvider } from './providers/slack/slack-notification.
   providers: [
     NotificationsService,
     NotificationOrchestrator,
+    PasswordResetSlackNotificationListener,
     CompanyEmailNotificationSettingsService,
     UserNotificationPreferencesService,
     NotificationHistoryService,

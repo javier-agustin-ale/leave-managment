@@ -27,6 +27,12 @@ export class AuthService {
       );
   }
 
+  requestPasswordReset(email: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${environment.apiUrl}/password-resets/request`, {
+      email,
+    });
+  }
+
   loadCurrentUser(): Observable<User | null> {
     return this.http.get<User>(`${environment.apiUrl}/auth/me`, { withCredentials: true }).pipe(
       tap((user) => this.currentUser.set(user)),
@@ -38,6 +44,21 @@ export class AuthService {
         return throwError(() => error);
       }),
     );
+  }
+
+  changePassword(currentPassword: string, newPassword: string): Observable<void> {
+    return this.http
+      .post<{ message: string }>(
+        `${environment.apiUrl}/auth/change-password`,
+        { currentPassword, newPassword },
+        { withCredentials: true },
+      )
+      .pipe(
+        tap(() => {
+          this.currentUser.update((user) => (user ? { ...user, mustChangePassword: false } : null));
+        }),
+        map(() => undefined),
+      );
   }
 
   logout(): Observable<void> {

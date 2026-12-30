@@ -17,6 +17,7 @@ describe('AuthService', () => {
     role: 'EMPLOYEE',
     teamLeaderId: null,
     annualVacationAllowance: 20,
+    mustChangePassword: true,
   };
 
   beforeEach(() => {

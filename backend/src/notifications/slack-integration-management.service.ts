@@ -7,12 +7,14 @@ import type {
 } from './slack-integration-configuration.service.js';
 import { SlackIntegrationConfigurationService } from './slack-integration-configuration.service.js';
 import type { NotificationDeliveryResult } from './notifications.types.js';
+import { SlackNotificationProvider } from './providers/slack/slack-notification.provider.js';
 
 @Injectable()
 export class SlackIntegrationManagementService {
   constructor(
     private readonly configuration: SlackIntegrationConfigurationService,
     private readonly notifications: NotificationsService,
+    private readonly slackProvider: SlackNotificationProvider,
   ) {}
 
   getCompanyConfiguration(
@@ -50,5 +52,11 @@ export class SlackIntegrationManagementService {
     }
 
     return result;
+  }
+
+  testPasswordResetConnection(
+    companyId: string,
+  ): Promise<NotificationDeliveryResult> {
+    return this.slackProvider.testPasswordResetConnection(companyId);
   }
 }

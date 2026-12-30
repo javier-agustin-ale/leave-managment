@@ -34,7 +34,12 @@ describe('AdminIntegrations', () => {
       senderAddress: 'notifications@example.com',
     },
   ): void => {
-    httpTestingController.expectOne(`${endpoint}/slack-integration`).flush(slack);
+    httpTestingController.expectOne(`${endpoint}/slack-integration`).flush({
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
+      ...slack,
+    });
     httpTestingController.expectOne(`${endpoint}/email-settings`).flush(email);
     httpTestingController.expectOne(`${holidaysEndpoint}/settings`).flush({
       id: 'default',
@@ -72,6 +77,9 @@ describe('AdminIntegrations', () => {
       enabled: true,
       webhookConfigured: true,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
       connectionStatus: 'CONNECTED',
       createdAt: '2026-12-12T10:00:00.000Z',
       updatedAt: '2026-12-12T10:00:00.000Z',
@@ -106,9 +114,7 @@ describe('AdminIntegrations', () => {
     createPage();
     flushInitialSettings();
 
-    const checkbox = fixture.nativeElement.querySelectorAll(
-      'input[type="checkbox"]',
-    )[1] as HTMLInputElement;
+    const checkbox = fixture.nativeElement.querySelector('#email-enabled') as HTMLInputElement;
     checkbox.click();
     fixture.detectChanges();
     (fixture.nativeElement.querySelectorAll('form')[1] as HTMLFormElement).dispatchEvent(
@@ -178,9 +184,7 @@ describe('AdminIntegrations', () => {
     const secret = 'https://hooks.slack.com/services/T00000000/B00000000/secret-token';
     const webhook = fixture.nativeElement.querySelector('#slack-webhook') as HTMLInputElement;
     const channel = fixture.nativeElement.querySelector('#slack-channel') as HTMLInputElement;
-    const enabled = fixture.nativeElement.querySelector(
-      'input[type="checkbox"]',
-    ) as HTMLInputElement;
+    const enabled = fixture.nativeElement.querySelector('#slack-enabled') as HTMLInputElement;
     webhook.value = secret;
     webhook.dispatchEvent(new Event('input', { bubbles: true }));
     channel.value = 'leave-notifications';
@@ -197,6 +201,8 @@ describe('AdminIntegrations', () => {
     expect(request.request.body).toEqual({
       enabled: true,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetChannelName: null,
       webhookUrl: secret,
     });
     request.flush({
@@ -204,6 +210,9 @@ describe('AdminIntegrations', () => {
       enabled: true,
       webhookConfigured: true,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
       connectionStatus: 'PENDING',
       createdAt: '2026-12-12T10:00:00.000Z',
       updatedAt: '2026-12-12T10:00:00.000Z',
@@ -218,6 +227,72 @@ describe('AdminIntegrations', () => {
     expect(fixture.nativeElement.textContent).toContain('Slack integration settings saved.');
   });
 
+  it('configures and tests a distinct password reset Slack channel', () => {
+    createPage();
+    flushInitialSettings();
+
+    const secret = 'https://hooks.slack.com/services/T00000000/B00000000/password-reset-token';
+    const webhook = fixture.nativeElement.querySelector(
+      '#password-reset-slack-webhook',
+    ) as HTMLInputElement;
+    const channel = fixture.nativeElement.querySelector(
+      '#password-reset-slack-channel',
+    ) as HTMLInputElement;
+    const enabled = fixture.nativeElement.querySelector(
+      '#password-reset-slack-enabled',
+    ) as HTMLInputElement;
+    webhook.value = secret;
+    webhook.dispatchEvent(new Event('input', { bubbles: true }));
+    channel.value = 'password-reset-requests';
+    channel.dispatchEvent(new Event('input', { bubbles: true }));
+    enabled.click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true }),
+    );
+
+    const configureRequest = httpTestingController.expectOne(`${endpoint}/slack-integration`);
+    expect(configureRequest.request.body).toEqual({
+      enabled: false,
+      channelName: null,
+      passwordResetNotificationsEnabled: true,
+      passwordResetChannelName: 'password-reset-requests',
+      passwordResetWebhookUrl: secret,
+    });
+    configureRequest.flush({
+      companyId: 'company-id',
+      enabled: false,
+      webhookConfigured: false,
+      channelName: null,
+      passwordResetNotificationsEnabled: true,
+      passwordResetWebhookConfigured: true,
+      passwordResetChannelName: 'password-reset-requests',
+      connectionStatus: 'NOT_CONFIGURED',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+    });
+    fixture.detectChanges();
+
+    const testButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) =>
+      button.textContent?.includes('Test password reset channel'),
+    ) as HTMLButtonElement;
+    testButton.click();
+    const testRequest = httpTestingController.expectOne(
+      `${endpoint}/slack-integration/test-password-reset`,
+    );
+    expect(testRequest.request.method).toBe('POST');
+    testRequest.flush({ success: true });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Password reset Slack connection test succeeded.',
+    );
+    expect(fixture.nativeElement.textContent).toContain('password-reset-requests');
+    expect(fixture.nativeElement.textContent).not.toContain(secret);
+  });
+
   it('saves the enabled state when disabling an existing Slack integration', () => {
     createPage();
     flushInitialSettings({
@@ -230,9 +305,7 @@ describe('AdminIntegrations', () => {
       updatedAt: '2026-12-12T10:00:00.000Z',
     });
 
-    const enabled = fixture.nativeElement.querySelector(
-      'input[type="checkbox"]',
-    ) as HTMLInputElement;
+    const enabled = fixture.nativeElement.querySelector('#slack-enabled') as HTMLInputElement;
     enabled.click();
     fixture.detectChanges();
     (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(
@@ -243,12 +316,17 @@ describe('AdminIntegrations', () => {
     expect(request.request.body).toEqual({
       enabled: false,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetChannelName: null,
     });
     request.flush({
       companyId: 'company-id',
       enabled: false,
       webhookConfigured: true,
       channelName: 'leave-notifications',
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
       connectionStatus: 'CONNECTED',
       createdAt: '2026-12-12T10:00:00.000Z',
       updatedAt: '2026-12-12T10:00:00.000Z',
@@ -319,6 +397,9 @@ describe('AdminIntegrations', () => {
       enabled: false,
       webhookConfigured: false,
       channelName: null,
+      passwordResetNotificationsEnabled: false,
+      passwordResetWebhookConfigured: false,
+      passwordResetChannelName: null,
       connectionStatus: 'NOT_CONFIGURED',
       createdAt: '2026-12-12T10:00:00.000Z',
       updatedAt: '2026-12-12T10:00:00.000Z',

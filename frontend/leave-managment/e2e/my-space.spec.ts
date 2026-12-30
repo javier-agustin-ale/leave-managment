@@ -11,7 +11,6 @@ test.describe('My Space Section', () => {
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     await expect(page.getByRole('dialog')).toBeVisible();
-
     await expect(page.getByRole('heading', { name: 'Request time off' })).toBeVisible();
   });
 
@@ -21,9 +20,7 @@ test.describe('My Space Section', () => {
     const dialog = page.getByRole('dialog');
 
     await expect(dialog).toBeVisible();
-
     await expect(dialog.getByText('Choose dates')).toBeVisible();
-
     await expect(dialog.getByRole('button', { name: 'Request 0 days' })).toBeDisabled();
   });
 
@@ -34,18 +31,13 @@ test.describe('My Space Section', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
 
-    // Select a later date first.
     await dialog.locator('[data-date="2026-06-20"]').click();
-
-    // Select an earlier date second.
     await dialog.locator('[data-date="2026-06-15"]').click();
 
-    // Verify both dates are part of the selected range.
     await expect(dialog.locator('[data-date="2026-06-15"]')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-
     await expect(dialog.locator('[data-date="2026-06-20"]')).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -54,30 +46,22 @@ test.describe('My Space Section', () => {
 
   test('starts a new date selection after completing a range', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
 
-    // Complete the first date range.
     await dialog.locator('[data-date="2026-06-15"]').click();
     await dialog.locator('[data-date="2026-06-20"]').click();
-
-    // Select another date to start a new range.
     await dialog.locator('[data-date="2026-06-25"]').click();
 
-    // The new date should be selected.
     await expect(dialog.locator('[data-date="2026-06-25"]')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-
-    // The previous range should no longer be selected.
     await expect(dialog.locator('[data-date="2026-06-15"]')).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-
     await expect(dialog.locator('[data-date="2026-06-20"]')).toHaveAttribute(
       'aria-pressed',
       'false',
@@ -86,7 +70,6 @@ test.describe('My Space Section', () => {
 
   test('selects a date range in chronological order', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
@@ -98,7 +81,6 @@ test.describe('My Space Section', () => {
       'aria-pressed',
       'true',
     );
-
     await expect(dialog.locator('[data-date="2026-06-20"]')).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -109,35 +91,26 @@ test.describe('My Space Section', () => {
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
-
     await expect(dialog).toBeVisible();
 
     await page.keyboard.press('Escape');
-
     await expect(dialog).not.toBeVisible();
   });
 
   test('navigates to the next calendar month', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
-
-    const calendar = dialog.getByRole('region', {
-      name: 'Choose leave dates',
-    });
-
+    const calendar = dialog.getByRole('region', { name: 'Choose leave dates' });
     const initialHeading = await calendar.getByRole('heading').textContent();
 
     await calendar.getByRole('button', { name: 'Next month' }).click();
-
     await expect(calendar.getByRole('heading')).not.toHaveText(initialHeading ?? '');
   });
 
   test('excludes weekends from working-day calculations', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
@@ -150,24 +123,20 @@ test.describe('My Space Section', () => {
 
   test('clears the selected date range', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
 
     await dialog.locator('[data-date="2026-06-15"]').click();
     await dialog.locator('[data-date="2026-06-19"]').click();
-
     await dialog.getByRole('button', { name: 'Clear dates' }).click();
 
     await expect(dialog.getByText('Choose dates')).toBeVisible();
-
     await expect(dialog.getByRole('button', { name: 'Request 0 days' })).toBeDisabled();
   });
 
   test('disables submission when the selected range contains no working days', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
@@ -180,14 +149,12 @@ test.describe('My Space Section', () => {
 
   test('selects a multi-day leave with half-day boundaries', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-06-01T12:00:00.000Z'));
-
     await page.getByRole('button', { name: 'Request Leave' }).first().click();
 
     const dialog = page.getByRole('dialog');
 
     await dialog.locator('[data-date="2026-06-15"]').click();
     await dialog.locator('[data-date="2026-06-19"]').click();
-
     await dialog.locator('[data-half-day="start-afternoon"]').click();
     await dialog.locator('[data-half-day="end-morning"]').click();
 
@@ -196,6 +163,7 @@ test.describe('My Space Section', () => {
 
   test('switches between Overview, Requests, and My Calendar', async ({ page }) => {
     const requestButton = page.getByRole('button', { name: 'Request Leave' }).first();
+
     await expect(requestButton).toBeVisible();
     await expect(page.getByRole('group', { name: 'Balance year' })).toBeVisible();
 
@@ -205,6 +173,7 @@ test.describe('My Space Section', () => {
     await expect(requestButton).toBeVisible();
 
     await page.getByRole('button', { name: 'My Calendar', exact: true }).click();
+
     const calendar = page.getByRole('region', { name: 'Personal leave calendar' });
     await expect(calendar).toBeVisible();
     await expect(calendar.getByRole('heading', { name: 'Status legend' })).toBeVisible();
@@ -212,8 +181,10 @@ test.describe('My Space Section', () => {
 
     const monthHeading = calendar.getByRole('heading').first();
     const currentMonth = await monthHeading.textContent();
+
     await calendar.getByRole('button', { name: 'Next month' }).click();
     await expect(monthHeading).not.toHaveText(currentMonth ?? '');
+
     await calendar.getByRole('button', { name: 'Today' }).click();
     await expect(monthHeading).toHaveText(currentMonth ?? '');
 
@@ -231,6 +202,39 @@ test.describe('My Space Section', () => {
     await page.getByLabel('Work email').fill(user.email);
     await page.getByLabel('Password').fill(user.password);
     await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page).toHaveURL(/\/change-password$/);
+
+    const temporaryPasswordInput = page.getByLabel('Temporary password', {
+      exact: true,
+    });
+
+    const newPasswordInput = page.getByLabel('New password', {
+      exact: true,
+    });
+
+    const confirmPasswordInput = page.getByLabel('Confirm new password', {
+      exact: true,
+    });
+
+    await expect(temporaryPasswordInput).toBeVisible();
+    await temporaryPasswordInput.fill(user.password);
+
+    await expect(newPasswordInput).toBeVisible();
+    await newPasswordInput.fill('NewEmployee123!');
+
+    await expect(confirmPasswordInput).toBeVisible();
+    await confirmPasswordInput.fill('NewEmployee123!');
+
+    const submitButton = page.getByRole('button', {
+      name: 'Set new password',
+      exact: true,
+    });
+
+    await expect(submitButton).toBeVisible();
+    await expect(submitButton).toBeEnabled();
+    await submitButton.click();
+
     await expect(page).toHaveURL(/\/my-space$/);
 
     await page.getByRole('button', { name: 'Requests', exact: true }).click();

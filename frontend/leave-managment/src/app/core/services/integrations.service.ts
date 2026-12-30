@@ -10,6 +10,9 @@ export interface SlackIntegrationConfiguration {
   enabled: boolean;
   webhookConfigured: boolean;
   channelName: string | null;
+  passwordResetNotificationsEnabled: boolean;
+  passwordResetWebhookConfigured: boolean;
+  passwordResetChannelName: string | null;
   connectionStatus: SlackConnectionStatus;
   createdAt: string;
   updatedAt: string;
@@ -19,6 +22,9 @@ export interface ConfigureSlackIntegrationPayload {
   enabled?: boolean;
   webhookUrl?: string | null;
   channelName?: string | null;
+  passwordResetNotificationsEnabled?: boolean;
+  passwordResetWebhookUrl?: string | null;
+  passwordResetChannelName?: string | null;
 }
 
 export interface CompanyEmailNotificationSettings {
@@ -69,6 +75,13 @@ export class IntegrationsService {
 
   testSlackConnection(): Observable<IntegrationTestResult> {
     return this.http.post<IntegrationTestResult>(`${this.endpoint}/slack-integration/test`, {});
+  }
+
+  testPasswordResetSlackConnection(): Observable<IntegrationTestResult> {
+    return this.http.post<IntegrationTestResult>(
+      `${this.endpoint}/slack-integration/test-password-reset`,
+      {},
+    );
   }
 
   getEmailSettings(): Observable<CompanyEmailNotificationSettings> {

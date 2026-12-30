@@ -29,7 +29,9 @@ test.describe('Integrations & Config', () => {
       .getByLabel('Incoming webhook URL')
       .fill('https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX');
 
-    await slackSection.getByLabel('Channel name (optional)').fill('e2e-notifications');
+    await slackSection
+      .getByLabel('Channel name (optional)', { exact: true })
+      .fill('e2e-notifications');
 
     await slackSection.getByLabel('Enable Slack notifications').check();
 

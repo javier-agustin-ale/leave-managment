@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormField, email, form, minLength, required } from '@angular/forms/signals';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
@@ -27,6 +27,8 @@ export class LoginPage {
   private readonly authService = inject(AuthService);
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private passwordResetMessageTimeout: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly credentials = signal<LoginCredentials>({
     email: '',
@@ -42,6 +44,11 @@ export class LoginPage {
   });
   protected readonly isLoading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly showPasswordReset = signal(false);
+  protected readonly isPasswordVisible = signal(false);
+  protected readonly isRequestingPasswordReset = signal(false);
+  protected readonly passwordResetMessage = signal<string | null>(null);
+  protected readonly passwordResetError = signal<string | null>(null);
   protected readonly isAuthenticated = this.authService.isAuthenticated;
   protected readonly currentUser = this.authService.currentUser;
 
@@ -66,6 +73,10 @@ export class LoginPage {
     },
   ];
 
+  constructor() {
+    this.destroyRef.onDestroy(() => this.clearPasswordResetMessageTimeout());
+  }
+
   protected fillDemoCredentials(demo: DemoCredential): void {
     this.credentials.set({ email: demo.email, password: demo.password });
     this.errorMessage.set(null);
@@ -73,6 +84,12 @@ export class LoginPage {
 
   protected submit(event: SubmitEvent): void {
     event.preventDefault();
+
+    if (this.showPasswordReset()) {
+      this.requestPasswordReset();
+      return;
+    }
+
     this.loginForm().markAsTouched();
 
     if (this.loginForm().invalid() || this.isLoading()) {
@@ -87,7 +104,13 @@ export class LoginPage {
       .login(userEmail.trim(), password)
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
-        next: () => this.navigateToReturnUrl(),
+        next: (user) => {
+          if (user.mustChangePassword) {
+            void this.router.navigateByUrl('/change-password');
+            return;
+          }
+          this.navigateToReturnUrl();
+        },
         error: (error: unknown) => {
           this.errorMessage.set(this.getErrorMessage(error));
         },
@@ -98,6 +121,63 @@ export class LoginPage {
     this.authService.logout().subscribe({
       error: (error: unknown) => console.error('Failed to clear the authentication cookie', error),
     });
+  }
+
+  protected togglePasswordReset(): void {
+    this.showPasswordReset.update((visible) => !visible);
+    this.errorMessage.set(null);
+    this.clearPasswordResetMessageTimeout();
+    this.passwordResetMessage.set(null);
+    this.passwordResetError.set(null);
+  }
+
+  protected togglePasswordVisibility(): void {
+    this.isPasswordVisible.update((visible) => !visible);
+  }
+
+  protected requestPasswordReset(): void {
+    const email = this.credentials().email.trim();
+    if (!email || this.loginForm.email().invalid()) {
+      this.passwordResetError.set('Enter a valid work email above first.');
+      return;
+    }
+
+    if (this.isRequestingPasswordReset()) {
+      return;
+    }
+
+    this.passwordResetMessage.set(null);
+    this.clearPasswordResetMessageTimeout();
+    this.passwordResetError.set(null);
+    this.isRequestingPasswordReset.set(true);
+    this.authService
+      .requestPasswordReset(email)
+      .pipe(finalize(() => this.isRequestingPasswordReset.set(false)))
+      .subscribe({
+        next: ({ message }) => {
+          this.showPasswordResetConfirmation(message);
+          this.showPasswordReset.set(false);
+        },
+        error: (error: unknown) => {
+          this.passwordResetError.set(this.getPasswordResetErrorMessage(error));
+        },
+      });
+  }
+
+  private showPasswordResetConfirmation(message: string): void {
+    this.clearPasswordResetMessageTimeout();
+    this.passwordResetMessage.set(message);
+    this.passwordResetMessageTimeout = setTimeout(() => {
+      this.passwordResetMessage.set(null);
+      this.passwordResetMessageTimeout = null;
+    }, 5000);
+  }
+
+  private clearPasswordResetMessageTimeout(): void {
+    if (this.passwordResetMessageTimeout !== null) {
+      clearTimeout(this.passwordResetMessageTimeout);
+      this.passwordResetMessageTimeout = null;
+    }
   }
 
   private navigateToReturnUrl(): void {
@@ -123,5 +203,19 @@ export class LoginPage {
     }
 
     return 'We couldn’t sign you in. Please try again.';
+  }
+
+  private getPasswordResetErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 0) {
+        return 'We couldn’t reach the server. Check your connection and try again.';
+      }
+
+      if (error.status === 400) {
+        return 'Enter a valid work email address.';
+      }
+    }
+
+    return 'We couldn’t submit your password reset request. Please try again.';
   }
 }

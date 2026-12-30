@@ -19,6 +19,7 @@ export interface User {
   backupTeamLeaderId?: string | null;
   reviewerId?: string | null;
   annualVacationAllowance: number;
+  mustChangePassword: boolean;
   isActive?: boolean;
   teamLeader?: TeamLeaderSummary | null;
 }

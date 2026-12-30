@@ -12,6 +12,7 @@ describe('JwtStrategy', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+
     strategy = new JwtStrategy(
       new ConfigService({ JWT_SECRET: 'test-secret' }),
       { user: { findUnique } } as unknown as PrismaService,
@@ -22,13 +23,17 @@ describe('JwtStrategy', () => {
     expect(
       accessTokenFromCookie({
         cookies: { access_token: 'cookie-token' },
-      } as Request),
+      } as unknown as Request),
     ).toBe('cookie-token');
-    expect(accessTokenFromCookie({ cookies: {} } as Request)).toBeNull();
+
+    expect(
+      accessTokenFromCookie({ cookies: {} } as unknown as Request),
+    ).toBeNull();
+
     expect(
       accessTokenFromCookie({
         cookies: { access_token: ['not-a-token'] },
-      } as Request),
+      } as unknown as Request),
     ).toBeNull();
   });
 
@@ -39,6 +44,7 @@ describe('JwtStrategy', () => {
       email: 'employee@example.com',
       role: Role.EMPLOYEE,
       teamLeaderId: 'leader-id',
+      mustChangePassword: true,
       isActive: true,
     });
 
@@ -48,7 +54,9 @@ describe('JwtStrategy', () => {
       email: 'employee@example.com',
       role: Role.EMPLOYEE,
       teamLeaderId: 'leader-id',
+      mustChangePassword: true,
     });
+
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: 'user-id' },
       select: {
@@ -57,13 +65,36 @@ describe('JwtStrategy', () => {
         email: true,
         role: true,
         teamLeaderId: true,
+        mustChangePassword: true,
         isActive: true,
       },
     });
   });
 
+  it('attaches users who have already changed their password', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      companyId: 'company-id',
+      email: 'employee@example.com',
+      role: Role.EMPLOYEE,
+      teamLeaderId: null,
+      mustChangePassword: false,
+      isActive: true,
+    });
+
+    await expect(strategy.validate({ sub: 'user-id' })).resolves.toEqual({
+      id: 'user-id',
+      companyId: 'company-id',
+      email: 'employee@example.com',
+      role: Role.EMPLOYEE,
+      teamLeaderId: null,
+      mustChangePassword: false,
+    });
+  });
+
   it('rejects users that no longer exist or are inactive', async () => {
     findUnique.mockResolvedValue(null);
+
     await expect(
       strategy.validate({ sub: 'missing-user' }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -74,8 +105,10 @@ describe('JwtStrategy', () => {
       email: 'inactive@example.com',
       role: Role.EMPLOYEE,
       teamLeaderId: null,
+      mustChangePassword: true,
       isActive: false,
     });
+
     await expect(
       strategy.validate({ sub: 'inactive-user' }),
     ).rejects.toBeInstanceOf(UnauthorizedException);

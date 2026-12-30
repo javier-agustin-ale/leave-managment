@@ -24,10 +24,10 @@ describe('UsersService', () => {
     usersService = new UsersService({
       user: { findFirst, findMany, create, findUnique, update },
     } as unknown as PrismaService);
-    vi.mocked(hash).mockResolvedValue('hashed-password');
+    vi.mocked(hash).mockImplementation(async () => 'hashed-password');
   });
 
-  it('creates users with a hashed password and a password-free selection', async () => {
+  it('creates users with a generated temporary password and a hashed password', async () => {
     const user = {
       id: 'user-id',
       email: 'employee@example.com',
@@ -39,26 +39,34 @@ describe('UsersService', () => {
       teamLeaderId: null,
       teamLeader: null,
     };
+
     create.mockResolvedValue(user);
 
     await expect(
       usersService.create(companyId, {
         email: user.email,
-        password: 'plain-password',
         fullName: user.fullName,
         role: Role.EMPLOYEE,
       } as CreateUserDto),
-    ).resolves.toEqual(user);
+    ).resolves.toEqual({
+      ...user,
+      temporaryPassword: 'example.employee',
+    });
 
-    expect(hash).toHaveBeenCalledWith('plain-password', 10);
+    expect(hash).toHaveBeenCalledWith('example.employee', 10);
+
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           companyId,
           password: 'hashed-password',
+          mustChangePassword: true,
           childCount: 0,
         }),
-        select: expect.not.objectContaining({ password: true }),
+        select: expect.not.objectContaining({
+          password: true,
+          mustChangePassword: true,
+        }),
       }),
     );
   });
@@ -71,7 +79,6 @@ describe('UsersService', () => {
     create.mockResolvedValue(user);
     await usersService.create(companyId, {
       email: 'employee@example.com',
-      password: 'plain-password',
       fullName: 'Example Employee',
       role: Role.EMPLOYEE,
       childCount: 2,
@@ -102,7 +109,6 @@ describe('UsersService', () => {
     await expect(
       usersService.create(companyId, {
         email: 'employee@example.com',
-        password: 'plain-password',
         fullName: 'Example Employee',
         role: Role.EMPLOYEE,
         teamLeaderId: 'leader-id',
@@ -137,7 +143,6 @@ describe('UsersService', () => {
 
     await usersService.create(companyId, {
       email: 'employee@example.com',
-      password: 'plain-password',
       fullName: 'Example Employee',
       role: Role.EMPLOYEE,
       teamLeaderId: 'leader-id',
@@ -225,5 +230,18 @@ describe('UsersService', () => {
         }),
       }),
     );
+  });
+
+  it('rejects user creation when a temporary password cannot be generated', async () => {
+    await expect(
+      usersService.create(companyId, {
+        email: 'employee@example.com',
+        fullName: 'John',
+        role: Role.EMPLOYEE,
+      } as CreateUserDto),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(create).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
   });
 });
