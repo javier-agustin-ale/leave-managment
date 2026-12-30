@@ -129,6 +129,7 @@ export class MySpace {
   protected readonly confirmingRequestId = signal<string | null>(null);
   protected readonly holidayDates = signal<Set<string>>(new Set());
   protected readonly holidaysByDate = signal<Map<string, PublicHoliday>>(new Map());
+  protected readonly personalCalendarHolidays = computed(() => [...this.holidaysByDate().values()]);
   protected readonly loadedHolidayYears = signal<Set<number>>(new Set());
   protected readonly isLoadingHolidays = signal(false);
   protected readonly holidayError = signal<string | null>(null);
@@ -826,6 +827,18 @@ export class MySpace {
   protected retryPublicHolidays(): void {
     this.holidayError.set(null);
     this.holidayRetryToken.update((token) => token + 1);
+  }
+
+  protected loadPersonalCalendarHolidays(years: number[]): void {
+    for (const year of years) {
+      this.loadHolidayYear(year);
+    }
+  }
+
+  protected retryPersonalCalendarHolidays(years: number[]): void {
+    this.holidayError.set(null);
+    this.holidayRetryToken.update((token) => token + 1);
+    this.loadPersonalCalendarHolidays(years);
   }
 
   protected dismissCancellationConfirmation(): void {

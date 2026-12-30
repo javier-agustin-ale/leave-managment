@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, OnInit, output, signal } from '@angular/core';
 import { LeaveRequest, LeaveType } from '../../../core/models/models';
+import { PublicHoliday } from '../../../core/services/holidays.service';
 import { formatWorkingDaysLabel } from '../../../shared/utils/working-days.util';
 import {
   buildPersonalCalendarWeeks,
@@ -13,11 +14,16 @@ import {
   imports: [DatePipe],
   templateUrl: './personal-leave-calendar.html',
 })
-export class PersonalLeaveCalendar {
+export class PersonalLeaveCalendar implements OnInit {
   readonly requests = input.required<LeaveRequest[]>();
+  readonly holidays = input<PublicHoliday[]>([]);
   readonly isLoading = input(false);
   readonly error = input<string | null>(null);
+  readonly isHolidayLoading = input(false);
+  readonly holidayError = input<string | null>(null);
   readonly retry = output<void>();
+  readonly visibleHolidayYearsChange = output<number[]>();
+  readonly retryHolidays = output<number[]>();
 
   protected readonly month = signal({
     year: new Date().getUTCFullYear(),
@@ -25,7 +31,13 @@ export class PersonalLeaveCalendar {
   });
   protected readonly selectedRequestId = signal<string | null>(null);
   protected readonly weeks = computed(() =>
-    buildPersonalCalendarWeeks(this.month().year, this.month().month, this.requests()),
+    buildPersonalCalendarWeeks(
+      this.month().year,
+      this.month().month,
+      this.requests(),
+      undefined,
+      this.holidays(),
+    ),
   );
   protected readonly monthLabel = computed(() =>
     new Intl.DateTimeFormat(undefined, {
@@ -45,6 +57,10 @@ export class PersonalLeaveCalendar {
   protected readonly formatWorkingDaysLabel = formatWorkingDaysLabel;
   protected readonly weekdayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+  ngOnInit(): void {
+    this.emitVisibleHolidayYears();
+  }
+
   protected changeMonth(offset: number): void {
     const currentMonth = this.month();
     const nextMonth = new Date(Date.UTC(currentMonth.year, currentMonth.month + offset, 1));
@@ -52,6 +68,7 @@ export class PersonalLeaveCalendar {
       year: nextMonth.getUTCFullYear(),
       month: nextMonth.getUTCMonth(),
     });
+    this.emitVisibleHolidayYears();
   }
 
   protected goToToday(): void {
@@ -60,6 +77,7 @@ export class PersonalLeaveCalendar {
       year: today.getUTCFullYear(),
       month: today.getUTCMonth(),
     });
+    this.emitVisibleHolidayYears();
   }
 
   protected selectRequest(requestId: string): void {
@@ -68,6 +86,21 @@ export class PersonalLeaveCalendar {
 
   protected calendarRows(week: PersonalCalendarWeek): string {
     return `auto repeat(${week.laneCount}, minmax(2.5rem, auto))`;
+  }
+
+  protected holidayLabel(date: string, localName: string, name: string): string {
+    const label = new Intl.DateTimeFormat(undefined, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${date}T00:00:00.000Z`));
+    return `${label}, public holiday: ${localName || name}`;
+  }
+
+  protected retryVisibleHolidays(): void {
+    this.retryHolidays.emit(this.visibleHolidayYears());
   }
 
   protected calendarEventLabel(event: PersonalCalendarEvent): string {
@@ -96,5 +129,17 @@ export class PersonalLeaveCalendar {
     return this.requests().some(
       (request) => request.status === 'APPROVED' || request.status === 'PENDING',
     );
+  }
+
+  private visibleHolidayYears(): number[] {
+    return [
+      ...new Set(
+        this.weeks().flatMap((week) => week.dates.map((day) => Number(day.date.slice(0, 4)))),
+      ),
+    ];
+  }
+
+  private emitVisibleHolidayYears(): void {
+    this.visibleHolidayYearsChange.emit(this.visibleHolidayYears());
   }
 }
