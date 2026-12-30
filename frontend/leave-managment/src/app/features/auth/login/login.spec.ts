@@ -209,20 +209,20 @@ describe('LoginPage', () => {
     ) as HTMLButtonElement;
 
     expect(passwordInput.type).toBe('password');
-    expect(visibilityButton.getAttribute('aria-label')).toBe('Show password');
+    expect(visibilityButton.getAttribute('aria-label')).toBe('Show characters');
     visibilityButton.click();
     fixture.detectChanges();
 
     expect(passwordInput.type).toBe('text');
     expect(passwordInput.value).toBe('Employee123!');
-    expect(visibilityButton.getAttribute('aria-label')).toBe('Hide password');
+    expect(visibilityButton.getAttribute('aria-label')).toBe('Hide characters');
     expect(visibilityButton.getAttribute('aria-pressed')).toBe('true');
 
     visibilityButton.click();
     fixture.detectChanges();
 
     expect(passwordInput.type).toBe('password');
-    expect(visibilityButton.getAttribute('aria-label')).toBe('Show password');
+    expect(visibilityButton.getAttribute('aria-label')).toBe('Show characters');
     expect(passwordInput.value).toBe('Employee123!');
   });
 
