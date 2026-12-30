@@ -27,10 +27,12 @@ import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AllowPasswordChange } from './decorators/allow-password-change.decorator.js';
 
 const ACCESS_TOKEN_COOKIE = 'access_token';
+
 const accessTokenCookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
   sameSite: 'lax' as const,
+  path: '/',
 };
 
 @ApiTags('Auth')
@@ -49,7 +51,9 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<LoginResponseDto> {
     const { accessToken, user } = await this.authService.login(loginDto);
+
     res.cookie(ACCESS_TOKEN_COOKIE, accessToken, accessTokenCookieOptions);
+
     return { user };
   }
 
@@ -75,6 +79,7 @@ export class AuthController {
   @ApiOkResponse({ description: 'Logged out' })
   logout(@Res({ passthrough: true }) res: Response): { message: string } {
     res.clearCookie(ACCESS_TOKEN_COOKIE, accessTokenCookieOptions);
+
     return { message: 'Logged out' };
   }
 
