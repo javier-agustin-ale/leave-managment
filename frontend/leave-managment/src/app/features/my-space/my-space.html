@@ -447,9 +447,14 @@
   } @else {
     <app-personal-leave-calendar
       [requests]="requests()"
+      [holidays]="personalCalendarHolidays()"
       [isLoading]="isRequestsLoading()"
       [error]="requestsError()"
       (retry)="refreshData()"
+      [holidayError]="holidayError()"
+      [isHolidayLoading]="isLoadingHolidays()"
+      (visibleHolidayYearsChange)="loadPersonalCalendarHolidays($event)"
+      (retryHolidays)="retryPersonalCalendarHolidays($event)"
     />
   }
 </section>

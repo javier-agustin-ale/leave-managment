@@ -125,6 +125,21 @@ describe('MySpace request calendar', () => {
     );
   }
 
+  function loadVisibleCalendarHolidays(holidayDate?: string): void {
+    const holidayRequests = httpTestingController.match(
+      (request) => request.url === holidaysEndpoint && request.params.has('year'),
+    );
+    expect(holidayRequests.length).toBeGreaterThan(0);
+    for (const request of holidayRequests) {
+      const year = Number(request.request.params.get('year'));
+      request.flush(
+        holidayDate && Number(holidayDate.slice(0, 4)) === year
+          ? [{ date: holidayDate, localName: 'Regional holiday', name: 'Public holiday' }]
+          : [],
+      );
+    }
+  }
+
   function clickDate(fixture: ReturnType<typeof createPage>, date: string): void {
     const button = fixture.nativeElement.querySelector(
       `button[data-date="${date}"]`,
@@ -162,6 +177,8 @@ describe('MySpace request calendar', () => {
     ]);
 
     selectView(fixture, 'My Calendar');
+    loadVisibleCalendarHolidays();
+    fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('app-personal-leave-calendar')).not.toBeNull();
     expect(
@@ -187,6 +204,8 @@ describe('MySpace request calendar', () => {
     expect(requestButton()).toBeDefined();
 
     selectView(fixture, 'My Calendar');
+    loadVisibleCalendarHolidays();
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-personal-leave-calendar')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[aria-label="Balance year"]')).toBeNull();
     expect(requestButton()).toBeDefined();
@@ -194,6 +213,22 @@ describe('MySpace request calendar', () => {
     selectView(fixture, 'Overview');
     expect(fixture.nativeElement.querySelector('[aria-label="Balance year"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('app-personal-leave-calendar')).toBeNull();
+  });
+
+  it('loads administrator-configured public holidays and marks them in My Calendar', () => {
+    const fixture = createPage();
+    const holidayDate = firstMondayOfCurrentMonth();
+
+    selectView(fixture, 'My Calendar');
+    loadVisibleCalendarHolidays(holidayDate);
+    fixture.detectChanges();
+
+    const holidayCell = fixture.nativeElement.querySelector(
+      `div[aria-label*="public holiday: Regional holiday"]`,
+    ) as HTMLDivElement | null;
+    expect(holidayCell).not.toBeNull();
+    expect(holidayCell?.classList.contains('bg-sky-50')).toBe(true);
+    expect(holidayCell?.querySelector('[aria-hidden="true"]')).not.toBeNull();
   });
 
   it('marks administrator-configured public holidays and excludes them from totals', () => {

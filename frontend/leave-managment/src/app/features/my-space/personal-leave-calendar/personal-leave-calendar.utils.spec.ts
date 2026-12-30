@@ -66,4 +66,20 @@ describe('buildPersonalCalendarWeeks', () => {
       'pending',
     ]);
   });
+
+  it('marks public holidays by their ISO calendar date', () => {
+    const holiday = {
+      date: '2026-05-04',
+      localName: 'May Day',
+      name: 'Labor Day',
+    };
+    const weeks = buildPersonalCalendarWeeks(2026, 4, [], '2026-05-01', [holiday]);
+
+    expect(
+      weeks.flatMap((week) => week.dates).find((day) => day.date === holiday.date),
+    ).toMatchObject({ holiday });
+    expect(
+      weeks.flatMap((week) => week.dates).find((day) => day.date === '2026-05-05')?.holiday,
+    ).toBeNull();
+  });
 });

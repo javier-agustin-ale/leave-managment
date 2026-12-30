@@ -1,4 +1,5 @@
 import { LeaveRequest } from '../../../core/models/models';
+import { PublicHoliday } from '../../../core/services/holidays.service';
 
 export interface PersonalCalendarDate {
   date: string;
@@ -6,6 +7,7 @@ export interface PersonalCalendarDate {
   isCurrentMonth: boolean;
   isToday: boolean;
   isWeekend: boolean;
+  holiday: PublicHoliday | null;
 }
 
 export interface PersonalCalendarEvent {
@@ -46,6 +48,7 @@ export function buildPersonalCalendarWeeks(
   month: number,
   requests: LeaveRequest[],
   today = dateToIso(new Date()),
+  holidays: PublicHoliday[] = [],
 ): PersonalCalendarWeek[] {
   const monthStart = new Date(Date.UTC(year, month, 1));
   const monthEnd = new Date(Date.UTC(year, month + 1, 0));
@@ -54,6 +57,7 @@ export function buildPersonalCalendarWeeks(
   gridStart.setUTCDate(gridStart.getUTCDate() - firstWeekday);
   const weekCount = Math.ceil((firstWeekday + monthEnd.getUTCDate()) / 7);
   const uniqueRequests = new Map<string, LeaveRequest>();
+  const holidaysByDate = new Map(holidays.map((holiday) => [holiday.date, holiday]));
 
   for (const request of requests) {
     if (request.status !== 'APPROVED' && request.status !== 'PENDING') {
@@ -94,6 +98,7 @@ export function buildPersonalCalendarWeeks(
         isCurrentMonth: date.getUTCMonth() === month,
         isToday: isoDate === today,
         isWeekend: weekday === 0 || weekday === 6,
+        holiday: holidaysByDate.get(isoDate) ?? null,
       };
     });
 

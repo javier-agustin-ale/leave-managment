@@ -92,7 +92,14 @@
                     class="relative min-h-12 px-2 py-1 text-sm"
                     [style.grid-row]="'1'"
                     [attr.aria-current]="day.isToday ? 'date' : null"
-                    [class.bg-slate-50]="day.isWeekend"
+                    [attr.aria-label]="
+                      day.holiday
+                        ? holidayLabel(day.date, day.holiday.localName, day.holiday.name)
+                        : null
+                    "
+                    [attr.title]="day.holiday ? day.holiday.localName || day.holiday.name : null"
+                    [class.bg-sky-50]="!!day.holiday"
+                    [class.bg-slate-50]="day.isWeekend && !day.holiday"
                     [class.text-slate-400]="!day.isCurrentMonth"
                     [class.text-slate-700]="day.isCurrentMonth"
                   >
@@ -103,8 +110,16 @@
                       [class.text-white]="day.isToday"
                       [class.ring-2]="day.isToday"
                       [class.ring-indigo-200]="day.isToday"
+                      [class.ring-1]="!!day.holiday && !day.isToday"
+                      [class.ring-amber-400]="!!day.holiday && !day.isToday"
                       >{{ day.dayNumber }}</span
                     >
+                    @if (day.holiday) {
+                      <span
+                        class="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-amber-600"
+                        aria-hidden="true"
+                      ></span>
+                    }
                   </div>
                 }
 
@@ -150,6 +165,24 @@
         @if (!hasVisibleRequests()) {
           <p class="mt-3 text-sm text-slate-500">No pending or approved leave requests to show.</p>
         }
+        @if (isHolidayLoading()) {
+          <p class="mt-3 text-sm text-slate-500" role="status">Loading public holidays…</p>
+        }
+        @if (holidayError(); as message) {
+          <div
+            class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            role="alert"
+          >
+            <p>{{ message }}</p>
+            <button
+              type="button"
+              class="font-semibold underline underline-offset-2"
+              (click)="retryVisibleHolidays()"
+            >
+              Retry holidays
+            </button>
+          </div>
+        }
       }
     </article>
 
@@ -159,6 +192,10 @@
     >
       <h2 class="text-base font-bold text-slate-900">Status legend</h2>
       <ul class="mt-4 space-y-3 text-sm text-slate-700">
+        <li class="flex items-center gap-2">
+          <span class="size-4 rounded border border-sky-200 bg-sky-50" aria-hidden="true"></span>
+          <span>Public holiday · marked with an amber dot</span>
+        </li>
         <li class="flex items-center gap-2">
           <span
             class="size-4 rounded border border-emerald-400 bg-emerald-100"
