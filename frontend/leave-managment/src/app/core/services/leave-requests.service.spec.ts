@@ -1,8 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import {
-  HttpTestingController,
-  provideHttpClientTesting,
-} from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../environments/environment';
@@ -11,26 +8,29 @@ import { LeaveRequestsService } from './leave-requests.service';
 describe('LeaveRequestsService', () => {
   let service: LeaveRequestsService;
   let httpTestingController: HttpTestingController;
+
   const endpoint = `${environment.apiUrl}/leave-requests`;
 
   beforeEach(() => {
+    TestBed.resetTestingModule();
+
     TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        LeaveRequestsService,
-      ],
+      providers: [provideHttpClient(), provideHttpClientTesting(), LeaveRequestsService],
     });
+
     service = TestBed.inject(LeaveRequestsService);
     httpTestingController = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
-    httpTestingController.verify();
+    if (httpTestingController) {
+      httpTestingController.verify();
+    }
   });
 
   it('uses the personal balance and request endpoints', () => {
     service.getMyBalance().subscribe();
+
     httpTestingController.expectOne(`${endpoint}/my-balance`).flush({
       allowance: 20,
       used: 2,
@@ -39,27 +39,33 @@ describe('LeaveRequestsService', () => {
     });
 
     service.getMyRequests().subscribe();
+
     httpTestingController.expectOne(`${endpoint}/my-requests`).flush([]);
   });
 
   it('gets team pending requests', () => {
     service.getTeamPendingRequests().subscribe();
-    const request = httpTestingController.expectOne(
-      `${endpoint}/team-pending`,
-    );
+
+    const request = httpTestingController.expectOne(`${endpoint}/team-pending`);
 
     expect(request.request.method).toBe('GET');
+
     request.flush([]);
   });
 
   it('gets eligible backup reviewers', () => {
     service.getBackupReviewers().subscribe();
-    const request = httpTestingController.expectOne(
-      `${endpoint}/backup-reviewers`,
-    );
+
+    const request = httpTestingController.expectOne(`${endpoint}/backup-reviewers`);
 
     expect(request.request.method).toBe('GET');
-    request.flush([{ id: 'leader-id', fullName: 'Team Leader' }]);
+
+    request.flush([
+      {
+        id: 'leader-id',
+        fullName: 'Team Leader',
+      },
+    ]);
   });
 
   it('reviews a request through the expected endpoint', () => {
@@ -69,12 +75,12 @@ describe('LeaveRequestsService', () => {
     };
 
     service.reviewRequest('request-id', payload).subscribe();
-    const request = httpTestingController.expectOne(
-      `${endpoint}/request-id/review`,
-    );
+
+    const request = httpTestingController.expectOne(`${endpoint}/request-id/review`);
 
     expect(request.request.method).toBe('PATCH');
     expect(request.request.body).toEqual(payload);
+
     request.flush({});
   });
 
@@ -88,16 +94,20 @@ describe('LeaveRequestsService', () => {
     };
 
     service.createRequest(payload).subscribe();
+
     const createRequest = httpTestingController.expectOne(endpoint);
+
     expect(createRequest.request.method).toBe('POST');
     expect(createRequest.request.body).toEqual(payload);
+
     createRequest.flush({});
 
     service.cancelRequest('request-id').subscribe();
-    const cancelRequest = httpTestingController.expectOne(
-      `${endpoint}/request-id/cancel`,
-    );
+
+    const cancelRequest = httpTestingController.expectOne(`${endpoint}/request-id/cancel`);
+
     expect(cancelRequest.request.method).toBe('PATCH');
+
     cancelRequest.flush({});
   });
 });

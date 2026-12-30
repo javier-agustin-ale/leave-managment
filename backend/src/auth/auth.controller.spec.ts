@@ -19,11 +19,13 @@ describe('AuthController routes', () => {
     teamLeaderId: null,
     annualVacationAllowance: 20,
   };
+
   const login = vi.fn();
   let controller: AuthController;
 
   beforeEach(() => {
     vi.clearAllMocks();
+
     controller = new AuthController({
       login,
     } as unknown as AuthService);
@@ -46,14 +48,16 @@ describe('AuthController routes', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
   });
 
-  it('sets a session cookie and omits the token from the login response', async () => {
+  it('sets a root-path HttpOnly session cookie and omits the token from the response', async () => {
     login.mockResolvedValue({ accessToken: 'signed-token', user });
+
     const cookie = vi.fn();
     const response = { cookie } as unknown as Response;
 
     await expect(
       controller.login({ email: user.email, password: 'password' }, response),
     ).resolves.toEqual({ user });
+
     expect(cookie).toHaveBeenCalledWith(
       'access_token',
       'signed-token',
@@ -61,17 +65,20 @@ describe('AuthController routes', () => {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
+        path: '/',
       }),
     );
+
     expect(cookie.mock.calls[0]?.[2]).not.toHaveProperty('maxAge');
     expect(cookie.mock.calls[0]?.[2]).not.toHaveProperty('expires');
   });
 
-  it('exposes a public POST /auth/logout endpoint that clears the cookie', () => {
+  it('exposes a public POST /auth/logout endpoint that clears the root-path cookie', () => {
     const handler = Object.getOwnPropertyDescriptor(
       AuthController.prototype,
       'logout',
     )?.value;
+
     const clearCookie = vi.fn();
     const response = { clearCookie } as unknown as Response;
 
@@ -79,13 +86,18 @@ describe('AuthController routes', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(
       RequestMethod.POST,
     );
-    expect(controller.logout(response)).toEqual({ message: 'Logged out' });
+
+    expect(controller.logout(response)).toEqual({
+      message: 'Logged out',
+    });
+
     expect(clearCookie).toHaveBeenCalledWith(
       'access_token',
       expect.objectContaining({
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
+        path: '/',
       }),
     );
   });
